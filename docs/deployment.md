@@ -40,9 +40,18 @@ sudo systemctl enable --now homelab-ledger
 
 ## Update from Git
 
+Preferred:
+
 ```bash
 cd /opt/homelab-ledger
-sudo git pull
+sudo ./scripts/update-lxc.sh
+```
+
+Manual equivalent:
+
+```bash
+cd /opt/homelab-ledger
+sudo git pull --ff-only
 sudo npm ci
 sudo npm run build
 sudo systemctl restart homelab-ledger
