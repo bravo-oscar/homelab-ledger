@@ -13,7 +13,8 @@ button:disabled { opacity: 0.6; cursor: wait; }
 button.small { padding: 8px 11px; font-size: .8rem; margin-top: 10px; width: fit-content; }
 button.secondary { background: #8dc8ff; box-shadow: 0 12px 35px rgba(141, 200, 255, 0.14); }
 button.danger { background: #ff6868; color: #210707; box-shadow: 0 12px 35px rgba(255, 104, 104, 0.14); }
-.actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.actions, .formActions, .manageActions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.actions { justify-content: flex-end; }
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
 .gridTwo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
 .metric, .panel, .service, .error, .mini { border: 1px solid rgba(255,255,255,0.1); background: rgba(9, 14, 30, 0.72); backdrop-filter: blur(14px); border-radius: 22px; }

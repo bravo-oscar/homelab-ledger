@@ -53,6 +53,8 @@ function App() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
+  const [editingHostId, setEditingHostId] = useState<number | null>(null);
+  const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,22 +83,54 @@ function App() {
     finally { setBusy(null); }
   }
 
-  async function addHost(event: FormEvent) {
+  async function saveHost(event: FormEvent) {
     event.preventDefault(); setBusy('add-host'); setError(null);
-    try { await jsonFetch('/api/hosts', { method: 'POST', body: JSON.stringify(hostForm) }); setHostForm(emptyHost); await load(); }
-    catch (err) { setError(err instanceof Error ? err.message : 'Failed to add host'); }
+    try {
+      const path = editingHostId ? `/api/hosts/${editingHostId}` : '/api/hosts';
+      const method = editingHostId ? 'PUT' : 'POST';
+      await jsonFetch(path, { method, body: JSON.stringify(hostForm) });
+      setHostForm(emptyHost); setEditingHostId(null); await load();
+    }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to save host'); }
     finally { setBusy(null); }
   }
 
-  async function addService(event: FormEvent) {
+  function editHost(host: Host) {
+    setEditingHostId(host.id);
+    setHostForm({
+      name: host.name ?? '', hostname: host.hostname ?? '', ip_address: host.ip_address ?? '',
+      kind: host.kind ?? 'unknown', environment: host.environment ?? 'homelab',
+      criticality: host.criticality ?? 'normal', notes: host.notes ?? ''
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cancelHostEdit() { setEditingHostId(null); setHostForm(emptyHost); }
+
+  async function saveService(event: FormEvent) {
     event.preventDefault(); setBusy('add-service'); setError(null);
     try {
       const body = { ...serviceForm, host_id: serviceForm.host_id ? Number(serviceForm.host_id) : null, port: serviceForm.port ? Number(serviceForm.port) : null };
-      await jsonFetch('/api/services', { method: 'POST', body: JSON.stringify(body) });
-      setServiceForm(emptyService); await load();
-    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to add service'); }
+      const path = editingServiceId ? `/api/services/${editingServiceId}` : '/api/services';
+      const method = editingServiceId ? 'PUT' : 'POST';
+      await jsonFetch(path, { method, body: JSON.stringify(body) });
+      setServiceForm(emptyService); setEditingServiceId(null); await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save service'); }
     finally { setBusy(null); }
   }
+
+  function editService(service: Service) {
+    setEditingServiceId(service.id);
+    setServiceForm({
+      host_id: service.host_id ? String(service.host_id) : '', name: service.name ?? '',
+      kind: service.kind ?? 'web', url: service.url ?? '', port: service.port ? String(service.port) : '',
+      criticality: service.criticality ?? 'normal', backup_policy: service.backup_policy ?? '',
+      runbook: service.runbook ?? '', notes: service.notes ?? ''
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function cancelServiceEdit() { setEditingServiceId(null); setServiceForm(emptyService); }
 
   async function deleteHost(id: number) {
     if (!confirm('Delete this host? Linked services will remain but lose their host link.')) return;
@@ -124,13 +158,13 @@ function App() {
     <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} /><Metric label="Services" value={summary?.services.count ?? '...'} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} /></section>
 
     <section className="gridTwo">
-      <form className="panel form" onSubmit={addHost}><h2>Add Host</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><button disabled={busy === 'add-host'}>{busy === 'add-host' ? 'Adding...' : 'Add host'}</button></form>
-      <form className="panel form" onSubmit={addService}><h2>Add Service</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><button disabled={busy === 'add-service'}>{busy === 'add-service' ? 'Adding...' : 'Add service'}</button></form>
+      <form className="panel form" onSubmit={saveHost}><h2>{editingHostId ? 'Edit Host' : 'Add Host'}</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><div className="formActions"><button disabled={busy === 'add-host'}>{busy === 'add-host' ? 'Saving...' : editingHostId ? 'Save host' : 'Add host'}</button>{editingHostId && <button type="button" className="secondary" onClick={cancelHostEdit}>Cancel</button>}</div></form>
+      <form className="panel form" onSubmit={saveService}><h2>{editingServiceId ? 'Edit Service' : 'Add Service'}</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><div className="formActions"><button disabled={busy === 'add-service'}>{busy === 'add-service' ? 'Saving...' : editingServiceId ? 'Save service' : 'Add service'}</button>{editingServiceId && <button type="button" className="secondary" onClick={cancelServiceEdit}>Cancel</button>}</div></form>
     </section>
 
-    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => { const health = hostHealth(host, services); return <article className="mini hostCard" key={host.id}><div><div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span><span>{health.label}</span>{host.notes && <p>{host.notes}</p>}</div><details className="dangerZone"><summary>Manage</summary><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete host</button></details></article>; })}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => { const health = hostHealth(host, services); return <article className="mini hostCard" key={host.id}><div><div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span><span>{health.label}</span>{host.notes && <p>{host.notes}</p>}</div><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editHost(host)}>Edit host</button><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete host</button></div></details></article>; })}</div></section>
 
-    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => { const badge = transportBadge(service); return <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{badge && <span className={badge.className}>{badge.label}</span>}{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="dangerZone"><summary>Manage</summary><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></details></article>; })}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => { const badge = transportBadge(service); return <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{badge && <span className={badge.className}>{badge.label}</span>}{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>
 
     <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><div><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span></div>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>
   </main>;
