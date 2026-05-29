@@ -57,7 +57,9 @@ textarea { min-height: 78px; resize: vertical; }
 .transport.tlsWarn { background: rgba(255,206,100,0.18); color: #ffce64; }
 .transport.pending { background: rgba(159,180,216,0.16); color: #b9c5dc; }
 .checkMessage { margin: 8px 0 0; color: #b9c5dc; font-size: .88rem; }
-.badgeRow { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.badgeRow, .serviceChips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.serviceChips { margin: 8px 0 0; }
+.serviceChips .status { text-transform: none; }
 dl { margin: 14px 0 0; display: grid; gap: 10px; }
 dt { color: #9fb4d8; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; }
 dd { margin: 3px 0 0; color: #e8ecf8; }
