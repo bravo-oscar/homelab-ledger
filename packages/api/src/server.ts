@@ -5,7 +5,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { db, migrate, seed } from './db.js';
-import { runHttpChecks, startScheduledChecks } from './checkRunner.js';
+import { runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 
 migrate();
 seed();
@@ -211,6 +211,7 @@ app.post<{ Body: { service_id?: number; kind?: string; target?: string; interval
   return db.prepare('SELECT * FROM checks WHERE id = ?').get(result.lastInsertRowid);
 });
 
+app.post('/api/checks/sync', async () => syncUrlChecks());
 app.post('/api/checks/run', async () => runHttpChecks());
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

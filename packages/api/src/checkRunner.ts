@@ -2,6 +2,26 @@ import { db } from './db.js';
 
 type CheckRow = { id: number; service_id: number; target: string; service_name: string };
 
+export function syncUrlChecks() {
+  const services = db.prepare(`
+    SELECT services.id, services.url
+    FROM services
+    LEFT JOIN checks ON checks.service_id = services.id AND checks.kind = 'http'
+    WHERE services.url IS NOT NULL
+      AND services.url != ''
+      AND services.url LIKE 'http%'
+      AND checks.id IS NULL
+  `).all() as Array<{ id: number; url: string }>;
+
+  const insertCheck = db.prepare(`
+    INSERT INTO checks (service_id, kind, target, interval_seconds)
+    VALUES (?, 'http', ?, 300)
+  `);
+
+  for (const service of services) insertCheck.run(service.id, service.url);
+  return { created: services.length };
+}
+
 function recordIncidentState(serviceId: number, serviceName: string, status: string, message: string) {
   const findOpenIncident = db.prepare("SELECT id FROM incidents WHERE service_id = ? AND status = 'open' LIMIT 1");
   const openIncident = db.prepare(`
@@ -27,6 +47,8 @@ function recordIncidentState(serviceId: number, serviceName: string, status: str
 }
 
 export async function runHttpChecks() {
+  syncUrlChecks();
+
   const insertResult = db.prepare(`
     INSERT INTO check_results (check_id, status, message, latency_ms)
     VALUES (?, ?, ?, ?)

@@ -36,6 +36,7 @@ function App() {
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
   const [running, setRunning] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -58,17 +59,44 @@ function App() {
     finally { setRunning(false); }
   }
 
+  async function syncChecks() {
+    setBusy('sync-checks'); setError(null);
+    try { await jsonFetch('/api/checks/sync', { method: 'POST' }); await runChecks(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to sync URL checks'); }
+    finally { setBusy(null); }
+  }
+
   async function addHost(event: FormEvent) {
-    event.preventDefault();
-    await jsonFetch('/api/hosts', { method: 'POST', body: JSON.stringify(hostForm) });
-    setHostForm(emptyHost); await load();
+    event.preventDefault(); setBusy('add-host'); setError(null);
+    try { await jsonFetch('/api/hosts', { method: 'POST', body: JSON.stringify(hostForm) }); setHostForm(emptyHost); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to add host'); }
+    finally { setBusy(null); }
   }
 
   async function addService(event: FormEvent) {
-    event.preventDefault();
-    const body = { ...serviceForm, host_id: serviceForm.host_id ? Number(serviceForm.host_id) : null, port: serviceForm.port ? Number(serviceForm.port) : null };
-    await jsonFetch('/api/services', { method: 'POST', body: JSON.stringify(body) });
-    setServiceForm(emptyService); await load();
+    event.preventDefault(); setBusy('add-service'); setError(null);
+    try {
+      const body = { ...serviceForm, host_id: serviceForm.host_id ? Number(serviceForm.host_id) : null, port: serviceForm.port ? Number(serviceForm.port) : null };
+      await jsonFetch('/api/services', { method: 'POST', body: JSON.stringify(body) });
+      setServiceForm(emptyService); await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to add service'); }
+    finally { setBusy(null); }
+  }
+
+  async function deleteHost(id: number) {
+    if (!confirm('Delete this host? Linked services will remain but lose their host link.')) return;
+    setBusy(`host-${id}`); setError(null);
+    try { await jsonFetch(`/api/hosts/${id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete host'); }
+    finally { setBusy(null); }
+  }
+
+  async function deleteService(id: number) {
+    if (!confirm('Delete this service and its checks?')) return;
+    setBusy(`service-${id}`); setError(null);
+    try { await jsonFetch(`/api/services/${id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete service'); }
+    finally { setBusy(null); }
   }
 
   async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
@@ -76,20 +104,20 @@ function App() {
   useEffect(() => { void load(); }, []);
 
   return <main>
-    <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run HTTP checks'}</button></header>
+    <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run HTTP checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync URL checks'}</button></div></header>
     {error && <section className="error">{error}</section>}
     <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} /><Metric label="Services" value={summary?.services.count ?? '...'} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} /></section>
 
     <section className="gridTwo">
-      <form className="panel form" onSubmit={addHost}><h2>Add Host</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><button>Add host</button></form>
-      <form className="panel form" onSubmit={addService}><h2>Add Service</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><button>Add service</button></form>
+      <form className="panel form" onSubmit={addHost}><h2>Add Host</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><button disabled={busy === 'add-host'}>{busy === 'add-host' ? 'Adding...' : 'Add host'}</button></form>
+      <form className="panel form" onSubmit={addService}><h2>Add Service</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><button disabled={busy === 'add-service'}>{busy === 'add-service' ? 'Adding...' : 'Add service'}</button></form>
     </section>
 
-    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => <article className="mini" key={host.id}><strong>{host.name}</strong><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span></article>)}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => <article className="mini" key={host.id}><div><strong>{host.name}</strong><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span>{host.notes && <p>{host.notes}</p>}</div><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete</button></article>)}</div></section>
 
-    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl></article>)}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></article>)}</div></section>
 
-    <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><div><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span></div>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>
   </main>;
 }
 
