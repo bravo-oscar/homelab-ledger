@@ -2,7 +2,9 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
-const API = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4010';
+// Default to same-origin so the deployed LXC works from any client.
+// VITE_API_URL is only needed when running the web dev server separately.
+const API = import.meta.env.VITE_API_URL ?? '';
 
 type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
 type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; notes: string };
