@@ -46,6 +46,11 @@ MVP scaffold is running:
 
 See `ROADMAP.md`, `docs/product-plan.md`, and `docs/deployment.md`.
 
+
+## Security Note
+
+This MVP has no auth yet. Run it LAN/VPN-only. Do not commit real infrastructure inventory, secrets, or private runbooks. See `SECURITY.md` and `docs/private-ops.md`.
+
 ## Docker
 
 ```bash
