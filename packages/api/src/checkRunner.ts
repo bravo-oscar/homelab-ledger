@@ -3,7 +3,7 @@ import https from 'node:https';
 import { db } from './db.js';
 
 type CheckRow = { id: number; service_id: number; target: string; service_name: string };
-type HttpCheckResult = { statusCode: number; statusMessage: string; insecureTls: boolean };
+type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string };
 
 export function syncUrlChecks() {
   const services = db.prepare(`
@@ -25,22 +25,20 @@ export function syncUrlChecks() {
   return { created: services.length };
 }
 
-function checkHttpUrl(target: string): Promise<HttpCheckResult> {
+function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ statusCode: number; statusMessage: string }> {
   const url = new URL(target);
-  const insecureTls = process.env.ALLOW_INSECURE_TLS !== 'false' && url.protocol === 'https:';
   const client = url.protocol === 'https:' ? https : http;
 
   return new Promise((resolve, reject) => {
     const request = client.request(url, {
       method: 'GET',
       timeout: 8000,
-      rejectUnauthorized: !insecureTls
+      rejectUnauthorized
     }, (response) => {
       response.resume();
       response.on('end', () => resolve({
         statusCode: response.statusCode ?? 0,
-        statusMessage: response.statusMessage ?? '',
-        insecureTls
+        statusMessage: response.statusMessage ?? ''
       }));
     });
 
@@ -48,6 +46,26 @@ function checkHttpUrl(target: string): Promise<HttpCheckResult> {
     request.on('error', reject);
     request.end();
   });
+}
+
+async function checkHttpUrl(target: string): Promise<HttpCheckResult> {
+  const url = new URL(target);
+  const protocol = url.protocol === 'https:' ? 'https' : 'http';
+
+  if (protocol === 'http') {
+    const response = await requestUrl(target, false);
+    return { ...response, protocol, tlsValid: null };
+  }
+
+  try {
+    const response = await requestUrl(target, true);
+    return { ...response, protocol, tlsValid: true };
+  } catch (error) {
+    if (process.env.ALLOW_INSECURE_TLS === 'false') throw error;
+    const tlsError = error instanceof Error ? error.message : 'TLS verification failed';
+    const response = await requestUrl(target, false);
+    return { ...response, protocol, tlsValid: false, tlsError };
+  }
 }
 
 function recordIncidentState(serviceId: number, serviceName: string, status: string, message: string) {
@@ -96,10 +114,15 @@ export async function runHttpChecks() {
     try {
       const response = await checkHttpUrl(check.target);
       const latency = Date.now() - started;
-      const healthy = response.statusCode >= 200 && response.statusCode < 400;
-      const status = healthy ? 'healthy' : 'degraded';
-      const tlsNote = response.insecureTls ? ' (TLS verification skipped)' : '';
-      const message = `HTTP ${response.statusCode} ${response.statusMessage}${tlsNote}`;
+      const reachable = response.statusCode >= 200 && response.statusCode < 400;
+      const secure = response.protocol === 'https' && response.tlsValid === true;
+      const status = reachable && secure ? 'healthy' : reachable ? 'degraded' : 'down';
+      const securityNote = response.protocol === 'http'
+        ? 'INSECURE_HTTP'
+        : response.tlsValid === false
+          ? `TLS_INVALID: ${response.tlsError}`
+          : 'TLS_VALID';
+      const message = `HTTP ${response.statusCode} ${response.statusMessage} · ${securityNote}`;
       insertResult.run(check.id, status, message, latency);
       updateService.run(status, check.service_id);
       recordIncidentState(check.service_id, check.service_name, status, message);

@@ -110,7 +110,23 @@ app.delete<{ Params: { id: string } }>('/api/hosts/:id', async (request) => {
 
 app.get('/api/services', async () => {
   return db.prepare(`
-    SELECT services.*, hosts.name AS host_name, hosts.ip_address AS host_ip
+    SELECT services.*, hosts.name AS host_name, hosts.ip_address AS host_ip,
+      (
+        SELECT check_results.message
+        FROM check_results
+        JOIN checks ON checks.id = check_results.check_id
+        WHERE checks.service_id = services.id
+        ORDER BY check_results.checked_at DESC
+        LIMIT 1
+      ) AS last_check_message,
+      (
+        SELECT check_results.checked_at
+        FROM check_results
+        JOIN checks ON checks.id = check_results.check_id
+        WHERE checks.service_id = services.id
+        ORDER BY check_results.checked_at DESC
+        LIMIT 1
+      ) AS last_checked_at
     FROM services
     LEFT JOIN hosts ON hosts.id = services.host_id
     ORDER BY services.criticality, services.name
