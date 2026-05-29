@@ -3,7 +3,7 @@ import https from 'node:https';
 import { db } from './db.js';
 
 type CheckRow = { id: number; service_id: number; target: string; service_name: string };
-type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string };
+type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
 
 export function syncUrlChecks() {
   const services = db.prepare(`
@@ -25,7 +25,7 @@ export function syncUrlChecks() {
   return { created: services.length };
 }
 
-function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ statusCode: number; statusMessage: string }> {
+function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ statusCode: number; statusMessage: string; certExpires?: string }> {
   const url = new URL(target);
   const client = url.protocol === 'https:' ? https : http;
 
@@ -36,10 +36,15 @@ function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ stat
       rejectUnauthorized
     }, (response) => {
       response.resume();
-      response.on('end', () => resolve({
-        statusCode: response.statusCode ?? 0,
-        statusMessage: response.statusMessage ?? ''
-      }));
+      response.on('end', () => {
+        const socket = response.socket as unknown as { getPeerCertificate?: () => { valid_to?: string } };
+        const cert = socket.getPeerCertificate?.();
+        resolve({
+          statusCode: response.statusCode ?? 0,
+          statusMessage: response.statusMessage ?? '',
+          certExpires: cert?.valid_to
+        });
+      });
     });
 
     request.on('timeout', () => request.destroy(new Error('HTTP check timed out')));
@@ -117,11 +122,12 @@ export async function runHttpChecks() {
       const reachable = response.statusCode >= 200 && response.statusCode < 400;
       const secure = response.protocol === 'https' && response.tlsValid === true;
       const status = reachable && secure ? 'healthy' : reachable ? 'degraded' : 'down';
+      const expiryNote = response.certExpires ? ` · CERT_EXPIRES=${response.certExpires}` : '';
       const securityNote = response.protocol === 'http'
         ? 'INSECURE_HTTP'
         : response.tlsValid === false
-          ? `TLS_INVALID: ${response.tlsError}`
-          : 'TLS_VALID';
+          ? `TLS_INVALID: ${response.tlsError}${expiryNote}`
+          : `TLS_VALID${expiryNote}`;
       const message = `HTTP ${response.statusCode} ${response.statusMessage} · ${securityNote}`;
       insertResult.run(check.id, status, message, latency);
       updateService.run(status, check.service_id);
