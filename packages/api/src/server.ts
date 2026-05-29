@@ -191,6 +191,35 @@ app.delete<{ Params: { id: string } }>('/api/services/:id', async (request) => {
   return { ok: true };
 });
 
+app.get('/api/risks', async () => {
+  const rows = db.prepare(`
+    SELECT id, name, status, url, backup_policy, runbook, last_check_message
+    FROM (
+      SELECT services.*,
+        (
+          SELECT check_results.message
+          FROM check_results
+          JOIN checks ON checks.id = check_results.check_id
+          WHERE checks.service_id = services.id
+          ORDER BY check_results.checked_at DESC
+          LIMIT 1
+        ) AS last_check_message
+      FROM services
+    )
+  `).all() as Array<{ id: number; name: string; status: string; url?: string; backup_policy: string; runbook: string; last_check_message?: string }>;
+
+  const risks = [];
+  for (const service of rows) {
+    if (service.status === 'down') risks.push({ serviceId: service.id, level: 'down', message: `${service.name} is down` });
+    if (service.status === 'degraded') risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is degraded` });
+    if (service.url?.startsWith('http://')) risks.push({ serviceId: service.id, level: 'down', message: `${service.name} uses insecure HTTP` });
+    if (service.last_check_message?.includes('TLS_INVALID')) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} has a certificate issue` });
+    if (!service.backup_policy?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing backup notes` });
+    if (!service.runbook?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing a runbook` });
+  }
+  return risks;
+});
+
 app.get('/api/incidents', async () => {
   return db.prepare(`
     SELECT incidents.*, services.name AS service_name
