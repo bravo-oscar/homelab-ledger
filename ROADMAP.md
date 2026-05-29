@@ -78,20 +78,26 @@ Exit criteria:
 
 - UGREEN/Unraid/Proxmox/Caddy dependencies are visible
 
-## Phase 5: Open Source Harden
+## Phase 5: Public/Test Packaging
 
-Goal: make it useful beyond Bo's setup.
+Goal: keep the private repo capable of becoming public later for tester feedback, issues, bugs, and feature requests.
 
 Features:
 
-- Docker image
+- Docker image and Docker Compose quickstart
+- Generic demo data only
 - config examples
-- auth option
+- auth option or reverse-proxy auth guide
 - import/export
 - plugin/check interface
+- issue templates
+- contributor docs
 - docs site
 
 Exit criteria:
 
 - Fresh install under 10 minutes
 - Example homelab can be imported from YAML/JSON
+- Repo passes a privacy/security review before visibility changes
+
+See `docs/public-release-plan.md`.

@@ -58,3 +58,7 @@ docker compose up -d --build
 ```
 
 Then open `http://localhost:4010`.
+
+## Future Public Packaging
+
+This repo is private-first, but the project is being kept generic enough to package publicly later for testers. See `docs/public-release-plan.md`.
