@@ -22,7 +22,8 @@ function statusClass(status: string) {
 }
 
 async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init });
+  const headers = init?.body ? { 'Content-Type': 'application/json', ...(init.headers ?? {}) } : init?.headers;
+  const response = await fetch(`${API}${path}`, { ...init, headers });
   if (!response.ok) throw new Error((await response.json()).error ?? response.statusText);
   return response.json();
 }

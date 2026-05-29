@@ -120,6 +120,7 @@ app.get('/api/services', async () => {
 app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
   const body = request.body;
   const name = requiredString(body.name, 'name');
+  const url = body.url?.trim() || null;
   const result = db.prepare(`
     INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, runbook, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -127,13 +128,21 @@ app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
     body.host_id || null,
     name,
     body.kind?.trim() || 'app',
-    body.url?.trim() || null,
+    url,
     body.port || null,
     body.criticality?.trim() || 'normal',
     body.backup_policy?.trim() || '',
     body.runbook?.trim() || '',
     body.notes?.trim() || ''
   );
+
+  if (url && /^https?:\/\//i.test(url)) {
+    db.prepare(`
+      INSERT INTO checks (service_id, kind, target, interval_seconds)
+      VALUES (?, 'http', ?, 300)
+    `).run(result.lastInsertRowid, url);
+  }
+
   reply.status(201);
   return db.prepare('SELECT * FROM services WHERE id = ?').get(result.lastInsertRowid);
 });
