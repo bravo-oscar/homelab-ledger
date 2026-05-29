@@ -1,0 +1,17 @@
+services:
+  homelab-ledger:
+    build: .
+    container_name: homelab-ledger
+    restart: unless-stopped
+    ports:
+      - "4010:4010"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4010
+      HOMELAB_LEDGER_DB: /data/homelab-ledger.sqlite
+      CHECK_INTERVAL_MS: 300000
+    volumes:
+      - homelab-ledger-data:/data
+
+volumes:
+  homelab-ledger-data:

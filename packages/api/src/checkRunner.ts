@@ -1,0 +1,76 @@
+import { db } from './db.js';
+
+type CheckRow = { id: number; service_id: number; target: string; service_name: string };
+
+function recordIncidentState(serviceId: number, serviceName: string, status: string, message: string) {
+  const findOpenIncident = db.prepare("SELECT id FROM incidents WHERE service_id = ? AND status = 'open' LIMIT 1");
+  const openIncident = db.prepare(`
+    INSERT INTO incidents (service_id, title, severity, status, notes)
+    VALUES (?, ?, ?, 'open', ?)
+  `);
+  const resolveIncident = db.prepare(`
+    UPDATE incidents
+    SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP, notes = notes || ?
+    WHERE id = ?
+  `);
+  const existing = findOpenIncident.get(serviceId) as { id: number } | undefined;
+
+  if (status === 'healthy') {
+    if (existing) resolveIncident.run(`\nResolved automatically after healthy check: ${message}`, existing.id);
+    return;
+  }
+
+  if (!existing) {
+    const severity = status === 'down' ? 'critical' : 'warning';
+    openIncident.run(serviceId, `${serviceName} is ${status}`, severity, `Opened automatically from health check: ${message}`);
+  }
+}
+
+export async function runHttpChecks() {
+  const insertResult = db.prepare(`
+    INSERT INTO check_results (check_id, status, message, latency_ms)
+    VALUES (?, ?, ?, ?)
+  `);
+  const updateService = db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+  const checks = db.prepare(`
+    SELECT checks.*, services.name AS service_name
+    FROM checks
+    JOIN services ON services.id = checks.service_id
+    WHERE checks.enabled = 1 AND checks.kind = 'http'
+  `).all() as CheckRow[];
+
+  const results = [];
+
+  for (const check of checks) {
+    const started = Date.now();
+    try {
+      const response = await fetch(check.target, { method: 'GET', signal: AbortSignal.timeout(8000) });
+      const latency = Date.now() - started;
+      const status = response.ok ? 'healthy' : 'degraded';
+      const message = `HTTP ${response.status} ${response.statusText}`;
+      insertResult.run(check.id, status, message, latency);
+      updateService.run(status, check.service_id);
+      recordIncidentState(check.service_id, check.service_name, status, message);
+      results.push({ checkId: check.id, service: check.service_name, status, message, latencyMs: latency });
+    } catch (error) {
+      const latency = Date.now() - started;
+      const message = error instanceof Error ? error.message : 'Unknown check failure';
+      insertResult.run(check.id, 'down', message, latency);
+      updateService.run('down', check.service_id);
+      recordIncidentState(check.service_id, check.service_name, 'down', message);
+      results.push({ checkId: check.id, service: check.service_name, status: 'down', message, latencyMs: latency });
+    }
+  }
+
+  return { ran: results.length, results };
+}
+
+export function startScheduledChecks(intervalMs = Number(process.env.CHECK_INTERVAL_MS ?? 300_000)) {
+  if (process.env.DISABLE_SCHEDULER === 'true') return;
+
+  setInterval(() => {
+    runHttpChecks().catch((error) => {
+      console.error('scheduled check run failed', error);
+    });
+  }, intervalMs).unref();
+}

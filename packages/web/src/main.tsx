@@ -1,0 +1,94 @@
+import React, { FormEvent, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles.css';
+
+const API = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:4010';
+
+type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
+type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; notes: string };
+type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; backup_policy: string; runbook: string; notes: string };
+type Incident = { id: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; notes: string };
+
+const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', notes: '' };
+const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', runbook: '', notes: '' };
+
+function statusClass(status: string) {
+  if (status === 'healthy') return 'status healthy';
+  if (status === 'down') return 'status down';
+  if (status === 'degraded') return 'status degraded';
+  return 'status unknown';
+}
+
+async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init });
+  if (!response.ok) throw new Error((await response.json()).error ?? response.statusText);
+  return response.json();
+}
+
+function App() {
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [hosts, setHosts] = useState<Host[]>([]);
+  const [services, setServices] = useState<Service[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [hostForm, setHostForm] = useState(emptyHost);
+  const [serviceForm, setServiceForm] = useState(emptyService);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    setError(null);
+    try {
+      const [summaryData, hostsData, servicesData, incidentsData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'),
+        jsonFetch<Host[]>('/api/hosts'),
+        jsonFetch<Service[]>('/api/services'),
+        jsonFetch<Incident[]>('/api/incidents')
+      ]);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
+  }
+
+  async function runChecks() {
+    setRunning(true); setError(null);
+    try { await jsonFetch('/api/checks/run', { method: 'POST' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to run checks'); }
+    finally { setRunning(false); }
+  }
+
+  async function addHost(event: FormEvent) {
+    event.preventDefault();
+    await jsonFetch('/api/hosts', { method: 'POST', body: JSON.stringify(hostForm) });
+    setHostForm(emptyHost); await load();
+  }
+
+  async function addService(event: FormEvent) {
+    event.preventDefault();
+    const body = { ...serviceForm, host_id: serviceForm.host_id ? Number(serviceForm.host_id) : null, port: serviceForm.port ? Number(serviceForm.port) : null };
+    await jsonFetch('/api/services', { method: 'POST', body: JSON.stringify(body) });
+    setServiceForm(emptyService); await load();
+  }
+
+  async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
+
+  useEffect(() => { void load(); }, []);
+
+  return <main>
+    <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run HTTP checks'}</button></header>
+    {error && <section className="error">{error}</section>}
+    <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} /><Metric label="Services" value={summary?.services.count ?? '...'} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} /></section>
+
+    <section className="gridTwo">
+      <form className="panel form" onSubmit={addHost}><h2>Add Host</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><button>Add host</button></form>
+      <form className="panel form" onSubmit={addService}><h2>Add Service</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><button>Add service</button></form>
+    </section>
+
+    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => <article className="mini" key={host.id}><strong>{host.name}</strong><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span></article>)}</div></section>
+
+    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl></article>)}</div></section>
+
+    <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>
+  </main>;
+}
+
+function Metric({ label, value }: { label: string; value: string | number }) { return <article className="metric"><span>{label}</span><strong>{value}</strong></article>; }
+createRoot(document.getElementById('root')!).render(<App />);

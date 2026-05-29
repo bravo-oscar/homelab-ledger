@@ -1,0 +1,120 @@
+import { mkdirSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+const dbPath = resolve(process.env.HOMELAB_LEDGER_DB ?? 'data/homelab-ledger.sqlite');
+mkdirSync(dirname(dbPath), { recursive: true });
+
+export const db = new DatabaseSync(dbPath);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+export function migrate() {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS hosts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      hostname TEXT,
+      ip_address TEXT,
+      kind TEXT NOT NULL DEFAULT 'unknown',
+      environment TEXT NOT NULL DEFAULT 'homelab',
+      criticality TEXT NOT NULL DEFAULT 'normal',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS services (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
+      name TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL DEFAULT 'app',
+      url TEXT,
+      port INTEGER,
+      criticality TEXT NOT NULL DEFAULT 'normal',
+      status TEXT NOT NULL DEFAULT 'unknown',
+      backup_policy TEXT NOT NULL DEFAULT '',
+      runbook TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS checks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      target TEXT NOT NULL,
+      interval_seconds INTEGER NOT NULL DEFAULT 300,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS check_results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      check_id INTEGER NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
+      status TEXT NOT NULL,
+      message TEXT NOT NULL DEFAULT '',
+      latency_ms INTEGER,
+      checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS incidents (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+      title TEXT NOT NULL,
+      severity TEXT NOT NULL DEFAULT 'warning',
+      status TEXT NOT NULL DEFAULT 'open',
+      opened_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      resolved_at TEXT,
+      notes TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS dependencies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+      depends_on_service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+      notes TEXT NOT NULL DEFAULT '',
+      UNIQUE(service_id, depends_on_service_id)
+    );
+  `);
+}
+
+export function seed() {
+  if (process.env.SEED_DEMO_DATA === 'false') return;
+
+  const count = db.prepare('SELECT COUNT(*) as count FROM hosts').get() as { count: number };
+  if (count.count > 0) return;
+
+  const insertHost = db.prepare(`
+    INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertService = db.prepare(`
+    INSERT INTO services (host_id, name, kind, url, port, criticality, status, backup_policy, runbook, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertCheck = db.prepare(`
+    INSERT INTO checks (service_id, kind, target, interval_seconds)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  db.exec('BEGIN');
+  try {
+    insertHost.run('Example App Server', 'app01.local', '192.168.1.20', 'lxc', 'homelab', 'high', 'Demo application host. Replace this with your own inventory.');
+    insertHost.run('Example NAS', 'nas.local', '192.168.1.30', 'nas', 'homelab', 'high', 'Demo storage host.');
+    insertHost.run('Example VPS', 'example-vps', null, 'vps', 'production', 'normal', 'Demo public host.');
+
+    const demoPort = Number(process.env.PORT ?? 4010);
+    insertService.run(1, 'Homelab Ledger', 'web', `http://localhost:${demoPort}/health`, demoPort, 'normal', 'unknown', 'SQLite file under data/.', 'Restart the API service and inspect logs.', 'This app.');
+    insertService.run(3, 'Example Public Site', 'web', 'https://example.com/', 443, 'normal', 'unknown', 'Document production backup policy here.', 'Check web server, app process, and DNS.', 'Safe demo URL.');
+
+    insertCheck.run(1, 'http', `http://localhost:${demoPort}/health`, 300);
+    insertCheck.run(2, 'http', 'https://example.com/', 300);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+export type Row = Record<string, unknown>;

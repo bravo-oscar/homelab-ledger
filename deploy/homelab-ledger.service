@@ -1,0 +1,17 @@
+[Unit]
+Description=Homelab Ledger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homelab-ledger
+Group=homelab-ledger
+WorkingDirectory=/opt/homelab-ledger
+EnvironmentFile=/etc/homelab-ledger.env
+ExecStart=/usr/bin/npm --workspace @homelab-ledger/api run start
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

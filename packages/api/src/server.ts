@@ -1,0 +1,221 @@
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import fastifyStatic from '@fastify/static';
+import { db, migrate, seed } from './db.js';
+import { runHttpChecks, startScheduledChecks } from './checkRunner.js';
+
+migrate();
+seed();
+
+const app = Fastify({ logger: true });
+await app.register(cors, { origin: true });
+
+type HostInput = {
+  name?: string;
+  hostname?: string;
+  ip_address?: string;
+  kind?: string;
+  environment?: string;
+  criticality?: string;
+  notes?: string;
+};
+
+type ServiceInput = {
+  host_id?: number | null;
+  name?: string;
+  kind?: string;
+  url?: string;
+  port?: number | null;
+  criticality?: string;
+  backup_policy?: string;
+  runbook?: string;
+  notes?: string;
+};
+
+function requiredString(value: unknown, field: string) {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new Error(`${field} is required`);
+  }
+  return value.trim();
+}
+
+app.setErrorHandler((error, _request, reply) => {
+  app.log.error(error);
+  const message = error instanceof Error ? error.message : 'Unknown error';
+  reply.status(400).send({ error: message });
+});
+
+app.get('/health', async () => ({ ok: true, service: 'homelab-ledger-api' }));
+
+app.get('/api/summary', async () => {
+  const hosts = db.prepare('SELECT COUNT(*) as count FROM hosts').get();
+  const services = db.prepare('SELECT COUNT(*) as count FROM services').get();
+  const openIncidents = db.prepare("SELECT COUNT(*) as count FROM incidents WHERE status = 'open'").get();
+  const statuses = db.prepare('SELECT status, COUNT(*) as count FROM services GROUP BY status ORDER BY status').all();
+  const critical = db.prepare("SELECT COUNT(*) as count FROM services WHERE criticality IN ('critical', 'high')").get();
+  return { hosts, services, openIncidents, critical, statuses };
+});
+
+app.get('/api/hosts', async () => {
+  return db.prepare('SELECT * FROM hosts ORDER BY name').all();
+});
+
+app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
+  const body = request.body;
+  const name = requiredString(body.name, 'name');
+  const result = db.prepare(`
+    INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    name,
+    body.hostname?.trim() || null,
+    body.ip_address?.trim() || null,
+    body.kind?.trim() || 'unknown',
+    body.environment?.trim() || 'homelab',
+    body.criticality?.trim() || 'normal',
+    body.notes?.trim() || ''
+  );
+  reply.status(201);
+  return db.prepare('SELECT * FROM hosts WHERE id = ?').get(result.lastInsertRowid);
+});
+
+app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (request) => {
+  const body = request.body;
+  const id = Number(request.params.id);
+  const name = requiredString(body.name, 'name');
+  db.prepare(`
+    UPDATE hosts
+    SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(
+    name,
+    body.hostname?.trim() || null,
+    body.ip_address?.trim() || null,
+    body.kind?.trim() || 'unknown',
+    body.environment?.trim() || 'homelab',
+    body.criticality?.trim() || 'normal',
+    body.notes?.trim() || '',
+    id
+  );
+  return db.prepare('SELECT * FROM hosts WHERE id = ?').get(id);
+});
+
+app.delete<{ Params: { id: string } }>('/api/hosts/:id', async (request) => {
+  db.prepare('DELETE FROM hosts WHERE id = ?').run(Number(request.params.id));
+  return { ok: true };
+});
+
+app.get('/api/services', async () => {
+  return db.prepare(`
+    SELECT services.*, hosts.name AS host_name, hosts.ip_address AS host_ip
+    FROM services
+    LEFT JOIN hosts ON hosts.id = services.host_id
+    ORDER BY services.criticality, services.name
+  `).all();
+});
+
+app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
+  const body = request.body;
+  const name = requiredString(body.name, 'name');
+  const result = db.prepare(`
+    INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, runbook, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    body.host_id || null,
+    name,
+    body.kind?.trim() || 'app',
+    body.url?.trim() || null,
+    body.port || null,
+    body.criticality?.trim() || 'normal',
+    body.backup_policy?.trim() || '',
+    body.runbook?.trim() || '',
+    body.notes?.trim() || ''
+  );
+  reply.status(201);
+  return db.prepare('SELECT * FROM services WHERE id = ?').get(result.lastInsertRowid);
+});
+
+app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', async (request) => {
+  const body = request.body;
+  const id = Number(request.params.id);
+  const name = requiredString(body.name, 'name');
+  db.prepare(`
+    UPDATE services
+    SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, runbook = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE id = ?
+  `).run(
+    body.host_id || null,
+    name,
+    body.kind?.trim() || 'app',
+    body.url?.trim() || null,
+    body.port || null,
+    body.criticality?.trim() || 'normal',
+    body.backup_policy?.trim() || '',
+    body.runbook?.trim() || '',
+    body.notes?.trim() || '',
+    id
+  );
+  return db.prepare('SELECT * FROM services WHERE id = ?').get(id);
+});
+
+app.delete<{ Params: { id: string } }>('/api/services/:id', async (request) => {
+  db.prepare('DELETE FROM services WHERE id = ?').run(Number(request.params.id));
+  return { ok: true };
+});
+
+app.get('/api/incidents', async () => {
+  return db.prepare(`
+    SELECT incidents.*, services.name AS service_name
+    FROM incidents
+    LEFT JOIN services ON services.id = incidents.service_id
+    ORDER BY incidents.opened_at DESC
+    LIMIT 50
+  `).all();
+});
+
+app.post<{ Params: { id: string } }>('/api/incidents/:id/resolve', async (request) => {
+  db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
+  return { ok: true };
+});
+
+app.get('/api/checks', async () => {
+  return db.prepare(`
+    SELECT checks.*, services.name AS service_name
+    FROM checks
+    JOIN services ON services.id = checks.service_id
+    ORDER BY services.name, checks.kind
+  `).all();
+});
+
+app.post<{ Body: { service_id?: number; kind?: string; target?: string; interval_seconds?: number } }>('/api/checks', async (request, reply) => {
+  const body = request.body;
+  if (!body.service_id) throw new Error('service_id is required');
+  const target = requiredString(body.target, 'target');
+  const result = db.prepare(`
+    INSERT INTO checks (service_id, kind, target, interval_seconds)
+    VALUES (?, ?, ?, ?)
+  `).run(body.service_id, body.kind || 'http', target, body.interval_seconds || 300);
+  reply.status(201);
+  return db.prepare('SELECT * FROM checks WHERE id = ?').get(result.lastInsertRowid);
+});
+
+app.post('/api/checks/run', async () => runHttpChecks());
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const webDist = resolve(__dirname, '../../web/dist');
+if (existsSync(webDist)) {
+  await app.register(fastifyStatic, { root: webDist, prefix: '/' });
+  app.setNotFoundHandler((request, reply) => {
+    if (request.raw.url?.startsWith('/api/')) return reply.status(404).send({ error: 'Not found' });
+    return reply.sendFile('index.html');
+  });
+}
+
+startScheduledChecks();
+
+const port = Number(process.env.PORT ?? 4010);
+const host = process.env.HOST ?? '127.0.0.1';
+await app.listen({ port, host });
