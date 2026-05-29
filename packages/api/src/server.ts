@@ -215,6 +215,17 @@ app.get('/api/checks', async () => {
   `).all();
 });
 
+app.get<{ Params: { id: string } }>('/api/services/:id/check-results', async (request) => {
+  return db.prepare(`
+    SELECT check_results.*, checks.kind, checks.target
+    FROM check_results
+    JOIN checks ON checks.id = check_results.check_id
+    WHERE checks.service_id = ?
+    ORDER BY check_results.checked_at DESC
+    LIMIT 10
+  `).all(Number(request.params.id));
+});
+
 app.post<{ Body: { service_id?: number; kind?: string; target?: string; interval_seconds?: number } }>('/api/checks', async (request, reply) => {
   const body = request.body;
   if (!body.service_id) throw new Error('service_id is required');

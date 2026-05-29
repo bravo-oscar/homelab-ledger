@@ -8,6 +8,7 @@ type Summary = { hosts: { count: number }; services: { count: number }; openInci
 type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; notes: string };
 type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; backup_policy: string; runbook: string; notes: string; last_check_message?: string; last_checked_at?: string };
 type Incident = { id: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; notes: string };
+type CheckResult = { id: number; status: string; message: string; latency_ms?: number; checked_at: string; target: string };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', notes: '' };
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', runbook: '', notes: '' };
@@ -51,6 +52,7 @@ function App() {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
   const [editingHostId, setEditingHostId] = useState<number | null>(null);
@@ -148,6 +150,15 @@ function App() {
     finally { setBusy(null); }
   }
 
+  async function loadHistory(serviceId: number) {
+    setBusy(`history-${serviceId}`); setError(null);
+    try {
+      const history = await jsonFetch<CheckResult[]>(`/api/services/${serviceId}/check-results`);
+      setHistories(current => ({ ...current, [serviceId]: history }));
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load check history'); }
+    finally { setBusy(null); }
+  }
+
   async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
 
   useEffect(() => { void load(); }, []);
@@ -164,7 +175,7 @@ function App() {
 
     <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => { const health = hostHealth(host, services); return <article className="mini hostCard" key={host.id}><div><div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span><span>{health.label}</span>{host.notes && <p>{host.notes}</p>}</div><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editHost(host)}>Edit host</button><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete host</button></div></details></article>; })}</div></section>
 
-    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => { const badge = transportBadge(service); return <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{badge && <span className={badge.className}>{badge.label}</span>}{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => { const badge = transportBadge(service); return <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{badge && <span className={badge.className}>{badge.label}</span>}{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="historyZone"><summary>Check history</summary><button className="secondary small" disabled={busy === `history-${service.id}`} onClick={() => void loadHistory(service.id)}>{busy === `history-${service.id}` ? 'Loading...' : 'Load latest'}</button>{histories[service.id]?.length ? <ol className="historyList">{histories[service.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : <p className="muted">No history loaded.</p>}</details><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>
 
     <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><div><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span></div>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>
   </main>;
