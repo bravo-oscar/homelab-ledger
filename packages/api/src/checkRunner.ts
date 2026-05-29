@@ -1,6 +1,9 @@
+import http from 'node:http';
+import https from 'node:https';
 import { db } from './db.js';
 
 type CheckRow = { id: number; service_id: number; target: string; service_name: string };
+type HttpCheckResult = { statusCode: number; statusMessage: string; insecureTls: boolean };
 
 export function syncUrlChecks() {
   const services = db.prepare(`
@@ -20,6 +23,31 @@ export function syncUrlChecks() {
 
   for (const service of services) insertCheck.run(service.id, service.url);
   return { created: services.length };
+}
+
+function checkHttpUrl(target: string): Promise<HttpCheckResult> {
+  const url = new URL(target);
+  const insecureTls = process.env.ALLOW_INSECURE_TLS !== 'false' && url.protocol === 'https:';
+  const client = url.protocol === 'https:' ? https : http;
+
+  return new Promise((resolve, reject) => {
+    const request = client.request(url, {
+      method: 'GET',
+      timeout: 8000,
+      rejectUnauthorized: !insecureTls
+    }, (response) => {
+      response.resume();
+      response.on('end', () => resolve({
+        statusCode: response.statusCode ?? 0,
+        statusMessage: response.statusMessage ?? '',
+        insecureTls
+      }));
+    });
+
+    request.on('timeout', () => request.destroy(new Error('HTTP check timed out')));
+    request.on('error', reject);
+    request.end();
+  });
 }
 
 function recordIncidentState(serviceId: number, serviceName: string, status: string, message: string) {
@@ -66,10 +94,12 @@ export async function runHttpChecks() {
   for (const check of checks) {
     const started = Date.now();
     try {
-      const response = await fetch(check.target, { method: 'GET', signal: AbortSignal.timeout(8000) });
+      const response = await checkHttpUrl(check.target);
       const latency = Date.now() - started;
-      const status = response.ok ? 'healthy' : 'degraded';
-      const message = `HTTP ${response.status} ${response.statusText}`;
+      const healthy = response.statusCode >= 200 && response.statusCode < 400;
+      const status = healthy ? 'healthy' : 'degraded';
+      const tlsNote = response.insecureTls ? ' (TLS verification skipped)' : '';
+      const message = `HTTP ${response.statusCode} ${response.statusMessage}${tlsNote}`;
       insertResult.run(check.id, status, message, latency);
       updateService.run(status, check.service_id);
       recordIncidentState(check.service_id, check.service_name, status, message);

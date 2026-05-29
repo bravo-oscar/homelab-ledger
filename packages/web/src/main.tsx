@@ -2,8 +2,6 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 
-// Default to same-origin so the deployed LXC works from any client.
-// VITE_API_URL is only needed when running the web dev server separately.
 const API = import.meta.env.VITE_API_URL ?? '';
 
 type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
@@ -19,6 +17,15 @@ function statusClass(status: string) {
   if (status === 'down') return 'status down';
   if (status === 'degraded') return 'status degraded';
   return 'status unknown';
+}
+
+function hostHealth(host: Host, services: Service[]) {
+  const linked = services.filter(service => service.host_id === host.id);
+  if (linked.length === 0) return { status: 'unknown', label: 'no services yet' };
+  if (linked.some(service => service.status === 'down')) return { status: 'down', label: `${linked.length} service${linked.length === 1 ? '' : 's'}` };
+  if (linked.some(service => service.status === 'degraded')) return { status: 'degraded', label: `${linked.length} service${linked.length === 1 ? '' : 's'}` };
+  if (linked.every(service => service.status === 'healthy')) return { status: 'healthy', label: `${linked.length} service${linked.length === 1 ? '' : 's'}` };
+  return { status: 'unknown', label: `${linked.length} service${linked.length === 1 ? '' : 's'}` };
 }
 
 async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
@@ -43,10 +50,7 @@ function App() {
     setError(null);
     try {
       const [summaryData, hostsData, servicesData, incidentsData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'),
-        jsonFetch<Host[]>('/api/hosts'),
-        jsonFetch<Service[]>('/api/services'),
-        jsonFetch<Incident[]>('/api/incidents')
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents')
       ]);
       setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
@@ -113,9 +117,9 @@ function App() {
       <form className="panel form" onSubmit={addService}><h2>Add Service</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><button disabled={busy === 'add-service'}>{busy === 'add-service' ? 'Adding...' : 'Add service'}</button></form>
     </section>
 
-    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => <article className="mini" key={host.id}><div><strong>{host.name}</strong><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span>{host.notes && <p>{host.notes}</p>}</div><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete</button></article>)}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{hosts.length} tracked</span></div><div className="hostList">{hosts.map(host => { const health = hostHealth(host, services); return <article className="mini hostCard" key={host.id}><div><div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span><span>{health.label}</span>{host.notes && <p>{host.notes}</p>}</div><details className="dangerZone"><summary>Manage</summary><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete host</button></details></article>; })}</div></section>
 
-    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></article>)}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{services.length} tracked</span></div><div className="serviceGrid">{services.map(service => <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="dangerZone"><summary>Manage</summary><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></details></article>)}</div></section>
 
     <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><div><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span></div>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>
   </main>;
