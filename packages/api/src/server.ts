@@ -25,6 +25,12 @@ type HostInput = {
   notes?: string;
 };
 
+type DependencyInput = {
+  service_id?: number;
+  depends_on_service_id?: number;
+  notes?: string;
+};
+
 type CheckInput = {
   service_id?: number;
   kind?: string;
@@ -276,6 +282,36 @@ app.get('/api/risks', async () => {
     if (!service.runbook?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing a runbook` });
   }
   return risks;
+});
+
+
+app.get('/api/dependencies', async () => {
+  return db.prepare(`
+    SELECT dependencies.*, services.name AS service_name, upstream.name AS depends_on_service_name
+    FROM dependencies
+    JOIN services ON services.id = dependencies.service_id
+    JOIN services AS upstream ON upstream.id = dependencies.depends_on_service_id
+    ORDER BY services.name, upstream.name
+  `).all();
+});
+
+app.post<{ Body: DependencyInput }>('/api/dependencies', async (request, reply) => {
+  const body = request.body;
+  if (!body.service_id || !body.depends_on_service_id) throw new Error('service_id and depends_on_service_id are required');
+  if (body.service_id === body.depends_on_service_id) throw new Error('service cannot depend on itself');
+  const result = db.prepare(`
+    INSERT INTO dependencies (service_id, depends_on_service_id, notes)
+    VALUES (?, ?, ?)
+    ON CONFLICT(service_id, depends_on_service_id) DO UPDATE SET notes = excluded.notes
+  `).run(body.service_id, body.depends_on_service_id, body.notes?.trim() || '');
+  reply.status(201);
+  return db.prepare('SELECT * FROM dependencies WHERE id = ?').get(result.lastInsertRowid)
+    ?? db.prepare('SELECT * FROM dependencies WHERE service_id = ? AND depends_on_service_id = ?').get(body.service_id, body.depends_on_service_id);
+});
+
+app.delete<{ Params: { id: string } }>('/api/dependencies/:id', async (request) => {
+  db.prepare('DELETE FROM dependencies WHERE id = ?').run(Number(request.params.id));
+  return { ok: true };
 });
 
 app.get('/api/incidents', async () => {
