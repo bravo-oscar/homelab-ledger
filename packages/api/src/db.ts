@@ -93,6 +93,17 @@ export function migrate() {
       last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(ip_address)
     );
+
+    CREATE TABLE IF NOT EXISTS recovery_points (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+      label TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'manual',
+      status TEXT NOT NULL DEFAULT 'available',
+      artifact_ref TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   const hostColumns = db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }> ;

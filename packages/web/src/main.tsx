@@ -12,6 +12,7 @@ type CheckResult = { id: number; status: string; message: string; latency_ms?: n
 type Check = { id: number; service_id: number; service_name: string; service_status: string; kind: string; target: string; interval_seconds: number; enabled: number; last_status?: string; last_message?: string; last_checked_at?: string };
 type DiscoveryCandidate = { id: number; ip_address: string; hostname?: string; open_ports: string; guessed_kind: string; status: string; notes: string; first_seen_at: string; last_seen_at: string };
 type Dependency = { id: number; service_id: number; depends_on_service_id: number; service_name: string; depends_on_service_name: string; notes: string };
+type RecoveryPoint = { id: number; service_id?: number; service_name?: string; label: string; kind: string; status: string; artifact_ref: string; notes: string; created_at: string };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', parent_host_id: '', notes: '' };
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', notes: '' };
@@ -19,6 +20,7 @@ const emptyCheck = { service_id: '', kind: 'http', target: '', interval_seconds:
 const emptyCandidate = { ip_address: '', hostname: '', open_ports: '[]', guessed_kind: 'unknown', notes: '' };
 const emptyScan = { cidr: '192.168.1.0/24', ports: '22,53,80,443,445,587,8006,8080,8443' };
 const emptyDependency = { service_id: '', depends_on_service_id: '', notes: '' };
+const emptyRecoveryPoint = { service_id: '', label: '', kind: 'snapshot', status: 'available', artifact_ref: '', notes: '' };
 
 function statusClass(status: string) {
   if (status === 'healthy') return 'status healthy';
@@ -85,6 +87,7 @@ function App() {
   const [checks, setChecks] = useState<Check[]>([]);
   const [candidates, setCandidates] = useState<DiscoveryCandidate[]>([]);
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
+  const [recoveryPoints, setRecoveryPoints] = useState<RecoveryPoint[]>([]);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
@@ -92,6 +95,7 @@ function App() {
   const [candidateForm, setCandidateForm] = useState(emptyCandidate);
   const [scanForm, setScanForm] = useState(emptyScan);
   const [dependencyForm, setDependencyForm] = useState(emptyDependency);
+  const [recoveryForm, setRecoveryForm] = useState(emptyRecoveryPoint);
   const [editingCheckId, setEditingCheckId] = useState<number | null>(null);
   const [editingHostId, setEditingHostId] = useState<number | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
@@ -104,15 +108,15 @@ function App() {
   const [incidentFilter, setIncidentFilter] = useState('open');
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
-  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'incidents' | 'admin'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'incidents' | 'admin'>('dashboard');
 
   async function load() {
     setError(null);
     try {
-      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies')
+      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points')
       ]);
-      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
 
@@ -246,6 +250,23 @@ function App() {
 
 
 
+
+  async function saveRecoveryPoint(event: FormEvent) {
+    event.preventDefault(); setBusy('save-recovery'); setError(null);
+    try {
+      await jsonFetch('/api/recovery-points', { method: 'POST', body: JSON.stringify({ ...recoveryForm, service_id: recoveryForm.service_id ? Number(recoveryForm.service_id) : null }) });
+      setRecoveryForm(emptyRecoveryPoint); await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save recovery point'); }
+    finally { setBusy(null); }
+  }
+
+  async function deleteRecoveryPoint(id: number) {
+    setBusy(`recovery-${id}`); setError(null);
+    try { await jsonFetch(`/api/recovery-points/${id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete recovery point'); }
+    finally { setBusy(null); }
+  }
+
   async function saveDependency(event: FormEvent) {
     event.preventDefault(); setBusy('save-dependency'); setError(null);
     try {
@@ -362,7 +383,7 @@ function App() {
   return <main>
     <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button><a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
-    <nav className="tabs"><button className={activeView === 'dashboard' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('dashboard')}>Dashboard</button><button className={activeView === 'inventory' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('inventory')}>Devices</button><button className={activeView === 'monitoring' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('monitoring')}>Monitoring</button><button className={activeView === 'discovery' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('discovery')}>Discovery</button><button className={activeView === 'relationships' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('relationships')}>Relationships</button><button className={activeView === 'incidents' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('incidents')}>Incidents</button><button className={activeView === 'admin' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('admin')}>Admin</button></nav>
+    <nav className="tabs"><button className={activeView === 'dashboard' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('dashboard')}>Dashboard</button><button className={activeView === 'inventory' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('inventory')}>Devices</button><button className={activeView === 'monitoring' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('monitoring')}>Monitoring</button><button className={activeView === 'discovery' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('discovery')}>Discovery</button><button className={activeView === 'relationships' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('relationships')}>Relationships</button><button className={activeView === 'recovery' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('recovery')}>Recovery</button><button className={activeView === 'incidents' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('incidents')}>Incidents</button><button className={activeView === 'admin' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('admin')}>Admin</button></nav>
 
     <section className="cards"><Metric label="Devices" value={summary?.hosts.count ?? '...'} hint="Open inventory" onClick={() => showHost(null)} /><Metric label="Services" value={summary?.services.count ?? '...'} hint="Open services" onClick={() => showServices('all')} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} hint="Open critical/high" onClick={() => showServices('all', 'high-critical')} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} hint="Open tickets" onClick={() => openIncidents('open')} /></section>
 
@@ -399,7 +420,17 @@ function App() {
     {activeView === 'inventory' && <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{visibleServices.length}/{services.length} shown</span></div><div className="serviceGrid">{visibleServices.map(service => { const badge = transportBadge(service); const certBadge = certExpiryBadge(service); const docs = docsBadge(service); return <article className={`service clickableCard ${selectedServiceId === service.id ? 'selectedCard' : ''}`} key={service.id} onClick={() => showService(service.id)}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No device'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div><div className="badgeRow">{badge && <span className={badge.className}>{badge.label}</span>}{certBadge && <span className={certBadge.className}>{certBadge.label}</span>}<span className={docs.className}>{docs.label}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Backup method</dt><dd>{service.backup_method || 'Not documented yet'}</dd></div><div><dt>Snapshot/config policy</dt><dd>{service.snapshot_policy || 'Not documented yet'}</dd></div><div><dt>Rollback</dt><dd>{service.rollback_plan || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="historyZone" onClick={event => event.stopPropagation()}><summary>Check history</summary><button className="secondary small" disabled={busy === `history-${service.id}`} onClick={() => void loadHistory(service.id)}>{busy === `history-${service.id}` ? 'Loading...' : 'Load latest'}</button>{histories[service.id]?.length ? <ol className="historyList">{histories[service.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : <p className="muted">No history loaded.</p>}</details><details className="dangerZone" onClick={event => event.stopPropagation()}><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>}
 
 
+
+    {activeView === 'recovery' && <section className="gridTwo"><form className="panel form" onSubmit={saveRecoveryPoint}><h2>Add Recovery Point</h2><input placeholder="Label, e.g. pre-update snapshot" value={recoveryForm.label} onChange={e => setRecoveryForm({ ...recoveryForm, label: e.target.value })} required /><select value={recoveryForm.service_id} onChange={e => setRecoveryForm({ ...recoveryForm, service_id: e.target.value })}><option value="">Whole device/manual</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><div className="row"><input placeholder="Kind" value={recoveryForm.kind} onChange={e => setRecoveryForm({ ...recoveryForm, kind: e.target.value })} /><select value={recoveryForm.status} onChange={e => setRecoveryForm({ ...recoveryForm, status: e.target.value })}><option>available</option><option>stale</option><option>failed</option><option>unknown</option></select></div><input placeholder="Artifact/reference, e.g. snapshot id, config file path" value={recoveryForm.artifact_ref} onChange={e => setRecoveryForm({ ...recoveryForm, artifact_ref: e.target.value })} /><textarea placeholder="Notes / rollback instructions" value={recoveryForm.notes} onChange={e => setRecoveryForm({ ...recoveryForm, notes: e.target.value })} /><button disabled={busy === 'save-recovery'}>{busy === 'save-recovery' ? 'Saving...' : 'Add recovery point'}</button></form><section className="panel"><div className="panelHeader"><h2>Recovery Notes</h2><span>{recoveryPoints.length} records</span></div><p className="muted">These are manual records for snapshots, config exports, backup artifacts, and known-good rollback points. No restore automation yet, just accountability.</p></section></section>}
+
+    {activeView === 'recovery' && <section className="panel"><div className="panelHeader"><h2>Recovery Points</h2><span>{recoveryPoints.length} total</span></div><div className="checkList">{recoveryPoints.map(point => <article className="checkCard" key={point.id}><div><div className="cardTitle"><strong>{point.label}</strong><span className={statusClass(point.status)}>{point.status}</span></div><span>{point.service_name ?? 'Manual / device-level'} · {point.kind} · {point.created_at}</span>{point.artifact_ref && <span>{point.artifact_ref}</span>}{point.notes && <p className="checkMessage">{point.notes}</p>}</div><div className="manageActions"><button className="danger small" disabled={busy === `recovery-${point.id}`} onClick={() => void deleteRecoveryPoint(point.id)}>Delete</button></div></article>)}{recoveryPoints.length === 0 && <p className="muted">No recovery points yet.</p>}</div></section>}
+
     {activeView === 'relationships' && <section className="gridTwo"><form className="panel form" onSubmit={saveDependency}><h2>Add Service Dependency</h2><select value={dependencyForm.service_id} onChange={e => setDependencyForm({ ...dependencyForm, service_id: e.target.value })} required><option value="">Service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><select value={dependencyForm.depends_on_service_id} onChange={e => setDependencyForm({ ...dependencyForm, depends_on_service_id: e.target.value })} required><option value="">Depends on</option>{services.filter(service => String(service.id) !== dependencyForm.service_id).map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><textarea placeholder="Notes, e.g. needs DNS, NAS storage, reverse proxy" value={dependencyForm.notes} onChange={e => setDependencyForm({ ...dependencyForm, notes: e.target.value })} /><button disabled={busy === 'save-dependency'}>{busy === 'save-dependency' ? 'Saving...' : 'Add relationship'}</button></form><section className="panel"><div className="panelHeader"><h2>Relationship Types</h2><span>map the blast radius</span></div><p className="muted">Parent device means where something runs. Service dependency means what it needs. Example: Heimdall device runs on PVE, Heimdall service depends on DNS and reverse proxy.</p></section></section>}
+
+
+    {activeView === 'recovery' && <section className="gridTwo"><form className="panel form" onSubmit={saveRecoveryPoint}><h2>Add Recovery Point</h2><input placeholder="Label, e.g. pre-update snapshot" value={recoveryForm.label} onChange={e => setRecoveryForm({ ...recoveryForm, label: e.target.value })} required /><select value={recoveryForm.service_id} onChange={e => setRecoveryForm({ ...recoveryForm, service_id: e.target.value })}><option value="">Whole device/manual</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><div className="row"><input placeholder="Kind" value={recoveryForm.kind} onChange={e => setRecoveryForm({ ...recoveryForm, kind: e.target.value })} /><select value={recoveryForm.status} onChange={e => setRecoveryForm({ ...recoveryForm, status: e.target.value })}><option>available</option><option>stale</option><option>failed</option><option>unknown</option></select></div><input placeholder="Artifact/reference, e.g. snapshot id, config file path" value={recoveryForm.artifact_ref} onChange={e => setRecoveryForm({ ...recoveryForm, artifact_ref: e.target.value })} /><textarea placeholder="Notes / rollback instructions" value={recoveryForm.notes} onChange={e => setRecoveryForm({ ...recoveryForm, notes: e.target.value })} /><button disabled={busy === 'save-recovery'}>{busy === 'save-recovery' ? 'Saving...' : 'Add recovery point'}</button></form><section className="panel"><div className="panelHeader"><h2>Recovery Notes</h2><span>{recoveryPoints.length} records</span></div><p className="muted">These are manual records for snapshots, config exports, backup artifacts, and known-good rollback points. No restore automation yet, just accountability.</p></section></section>}
+
+    {activeView === 'recovery' && <section className="panel"><div className="panelHeader"><h2>Recovery Points</h2><span>{recoveryPoints.length} total</span></div><div className="checkList">{recoveryPoints.map(point => <article className="checkCard" key={point.id}><div><div className="cardTitle"><strong>{point.label}</strong><span className={statusClass(point.status)}>{point.status}</span></div><span>{point.service_name ?? 'Manual / device-level'} · {point.kind} · {point.created_at}</span>{point.artifact_ref && <span>{point.artifact_ref}</span>}{point.notes && <p className="checkMessage">{point.notes}</p>}</div><div className="manageActions"><button className="danger small" disabled={busy === `recovery-${point.id}`} onClick={() => void deleteRecoveryPoint(point.id)}>Delete</button></div></article>)}{recoveryPoints.length === 0 && <p className="muted">No recovery points yet.</p>}</div></section>}
 
     {activeView === 'relationships' && <section className="panel"><div className="panelHeader"><h2>Service Dependencies</h2><span>{dependencies.length} total</span></div><div className="checkList">{dependencies.map(dep => <article className="checkCard" key={dep.id}><div><div className="cardTitle"><strong>{dep.service_name}</strong><span className="transport pending">depends on</span><strong>{dep.depends_on_service_name}</strong></div>{dep.notes && <p className="checkMessage">{dep.notes}</p>}</div><div className="manageActions"><button className="danger small" disabled={busy === `dependency-${dep.id}`} onClick={() => void deleteDependency(dep.id)}>Remove</button></div></article>)}{dependencies.length === 0 && <p className="muted">No service dependencies yet.</p>}</div></section>}
 

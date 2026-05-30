@@ -25,6 +25,15 @@ type HostInput = {
   notes?: string;
 };
 
+type RecoveryPointInput = {
+  service_id?: number | null;
+  label?: string;
+  kind?: string;
+  status?: string;
+  artifact_ref?: string;
+  notes?: string;
+};
+
 type DependencyInput = {
   service_id?: number;
   depends_on_service_id?: number;
@@ -284,6 +293,40 @@ app.get('/api/risks', async () => {
   return risks;
 });
 
+
+
+app.get('/api/recovery-points', async () => {
+  return db.prepare(`
+    SELECT recovery_points.*, services.name AS service_name
+    FROM recovery_points
+    LEFT JOIN services ON services.id = recovery_points.service_id
+    ORDER BY recovery_points.created_at DESC
+    LIMIT 100
+  `).all();
+});
+
+app.post<{ Body: RecoveryPointInput }>('/api/recovery-points', async (request, reply) => {
+  const body = request.body;
+  const label = requiredString(body.label, 'label');
+  const result = db.prepare(`
+    INSERT INTO recovery_points (service_id, label, kind, status, artifact_ref, notes)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    body.service_id || null,
+    label,
+    body.kind?.trim() || 'manual',
+    body.status?.trim() || 'available',
+    body.artifact_ref?.trim() || '',
+    body.notes?.trim() || ''
+  );
+  reply.status(201);
+  return db.prepare('SELECT * FROM recovery_points WHERE id = ?').get(result.lastInsertRowid);
+});
+
+app.delete<{ Params: { id: string } }>('/api/recovery-points/:id', async (request) => {
+  db.prepare('DELETE FROM recovery_points WHERE id = ?').run(Number(request.params.id));
+  return { ok: true };
+});
 
 app.get('/api/dependencies', async () => {
   return db.prepare(`

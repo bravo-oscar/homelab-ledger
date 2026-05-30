@@ -1,14 +1,14 @@
-# Project: Homelab Ledger service relationships
-Goal: Add visible service dependency management so apps can declare what they depend on, separate from device parent relationships.
+# Project: Homelab Ledger recovery points
+Goal: Add manual recovery point records for snapshots/config exports/backups so rollback readiness can be tracked before automation.
 
 ## Progress
-- [ ] Step 1: Add dependency API -> Status: Done
-- [ ] Step 2: Add Relationships UI -> Status: Done
+- [ ] Step 1: Add recovery point schema/API -> Status: Done
+- [ ] Step 2: Add Recovery UI -> Status: Done
 - [ ] Step 3: Verify, commit, push, watch CI -> Status: Done
 
 ## State/Context
 - Project path: /home/claudio/.openclaw/workspace/projects/homelab-ledger
-- Relationship model: parent device = runs on, service dependency = needs this service to work.
+- Safety: Recovery points are records only. No snapshot/restore automation yet.
 - Blockers: None
-- QA: npm run check passed, npm run build passed, local API verified dependency add/list/delete, GitHub Actions CI passed for commit b901f34.
-- Last Heartbeat Update: 2026-05-29 23:16 CDT
+- QA: npm run check passed, npm run build passed, local API verified recovery point add/list/delete, GitHub Actions CI passed for commit 8f176f4.
+- Last Heartbeat Update: 2026-05-29 23:20 CDT
