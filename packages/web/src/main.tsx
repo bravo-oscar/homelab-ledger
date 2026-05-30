@@ -7,7 +7,7 @@ const API = import.meta.env.VITE_API_URL ?? '';
 type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
 type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; notes: string };
 type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; backup_policy: string; runbook: string; notes: string; last_check_message?: string; last_checked_at?: string };
-type Incident = { id: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; notes: string };
+type Incident = { id: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; resolved_at?: string; notes: string };
 type CheckResult = { id: number; status: string; message: string; latency_ms?: number; checked_at: string; target: string };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', notes: '' };
@@ -83,6 +83,7 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [incidentFilter, setIncidentFilter] = useState('open');
   const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'incidents' | 'admin'>('dashboard');
 
   async function load() {
@@ -198,6 +199,9 @@ function App() {
     const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, ...linked.map(service => service.name)].join(' ').toLowerCase();
     return haystack.includes(search.toLowerCase());
   });
+
+  const visibleIncidents = incidents.filter(incident => incidentFilter === 'all' || incident.status === incidentFilter);
+
   const riskItems = [
     ...services.filter(service => service.status === 'down').map(service => ({ level: 'down', text: `${service.name} is down` })),
     ...services.filter(service => service.status === 'degraded').map(service => ({ level: 'degraded', text: `${service.name} is degraded` })),
@@ -227,7 +231,7 @@ function App() {
 
     {activeView === 'inventory' && <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{visibleServices.length}/{services.length} shown</span></div><div className="serviceGrid">{visibleServices.map(service => { const badge = transportBadge(service); const certBadge = certExpiryBadge(service); const docs = docsBadge(service); return <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div><div className="badgeRow">{badge && <span className={badge.className}>{badge.label}</span>}{certBadge && <span className={certBadge.className}>{certBadge.label}</span>}<span className={docs.className}>{docs.label}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="historyZone"><summary>Check history</summary><button className="secondary small" disabled={busy === `history-${service.id}`} onClick={() => void loadHistory(service.id)}>{busy === `history-${service.id}` ? 'Loading...' : 'Load latest'}</button>{histories[service.id]?.length ? <ol className="historyList">{histories[service.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : <p className="muted">No history loaded.</p>}</details><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>}
 
-    {activeView === 'incidents' && <section className="panel"><div className="panelHeader"><h2>Incidents</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="hostList">{incidents.map(incident => <article className="mini" key={incident.id}><div><strong>{incident.title}</strong><span>{incident.service_name ?? 'Unknown service'} · {incident.severity} · {incident.status}</span></div>{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve</button>}</article>)}{incidents.length === 0 && <p className="muted">No incidents yet. Nice.</p>}</div></section>}
+    {activeView === 'incidents' && <section className="panel"><div className="panelHeader"><h2>Incident Tickets</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="incidentFilters"><button className={incidentFilter === 'open' ? 'activeTab small' : 'secondary small'} onClick={() => setIncidentFilter('open')}>Open</button><button className={incidentFilter === 'resolved' ? 'activeTab small' : 'secondary small'} onClick={() => setIncidentFilter('resolved')}>Resolved</button><button className={incidentFilter === 'all' ? 'activeTab small' : 'secondary small'} onClick={() => setIncidentFilter('all')}>All</button></div><div className="ticketList">{visibleIncidents.map(incident => <article className="ticket" key={incident.id}><div className="ticketTop"><div><span className="ticketId">HL-{String(incident.id).padStart(4, '0')}</span><h3>{incident.title}</h3></div><span className={statusClass(incident.status)}>{incident.status}</span></div><div className="ticketMeta"><span>{incident.service_name ?? 'Unknown service'}</span><span>{incident.severity}</span><span>Opened {incident.opened_at}</span>{incident.resolved_at && <span>Resolved {incident.resolved_at}</span>}</div>{incident.notes && <p>{incident.notes}</p>}<div className="ticketActions">{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve ticket</button>}</div></article>)}{visibleIncidents.length === 0 && <p className="muted">No incidents in this view.</p>}</div></section>}
   </main>;
 }
 
