@@ -102,6 +102,8 @@ export function migrate() {
       status TEXT NOT NULL DEFAULT 'available',
       artifact_ref TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
+      verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      review_after_days INTEGER NOT NULL DEFAULT 30,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
   `);
@@ -116,6 +118,11 @@ export function migrate() {
   addColumn('backup_method', "TEXT NOT NULL DEFAULT ''");
   addColumn('snapshot_policy', "TEXT NOT NULL DEFAULT ''");
   addColumn('rollback_plan', "TEXT NOT NULL DEFAULT ''");
+
+  const recoveryColumns = db.prepare("PRAGMA table_info(recovery_points)").all() as Array<{ name: string }> ;
+  const existingRecovery = new Set(recoveryColumns.map(column => column.name));
+  if (!existingRecovery.has('verified_at')) db.exec("ALTER TABLE recovery_points ADD COLUMN verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP");
+  if (!existingRecovery.has('review_after_days')) db.exec("ALTER TABLE recovery_points ADD COLUMN review_after_days INTEGER NOT NULL DEFAULT 30");
 }
 
 export function seed() {

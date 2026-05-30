@@ -1,14 +1,15 @@
-# Project: Homelab Ledger dependency blast radius
-Goal: Make service dependencies more actionable by showing what would be affected when a service is down/degraded.
+# Project: Homelab Ledger recovery freshness
+Goal: Make recovery points actionable by tracking when they were verified and surfacing stale backup/snapshot/config records as risks.
 
 ## Progress
-- [ ] Step 1: Add blast-radius API summary -> Status: Done
-- [ ] Step 2: Show affected/dependent services in UI -> Status: Done
-- [ ] Step 3: Verify, commit, push, watch CI -> Status: Done
+- [ ] Step 1: Inspect recovery schema/UI -> Status: Done
+- [ ] Step 2: Add recovery freshness fields/API -> Status: Done
+- [ ] Step 3: Show stale recovery points in UI/Risk Radar -> Status: Done
+- [ ] Step 4: Verify, commit, push, watch CI -> Status: Done
 
 ## State/Context
 - Project path: /home/claudio/.openclaw/workspace/projects/homelab-ledger
-- Safety: Read-only relationship summary, no automation or changes to inventory.
+- Safety: Read/write app-local metadata only. No actual restore/snapshot automation.
 - Blockers: None
-- QA: npm run check passed, npm run build passed, local API verified /api/dependencies/blast-radius, GitHub Actions CI passed for commit 07720fd.
-- Last Heartbeat Update: 2026-05-30 00:46 CDT
+- QA: npm run check passed, npm run build passed, local API verified stale recovery detection, /api/risks recovery warning, mark verified endpoint, GitHub Actions CI passed for commit 85d0b95.
+- Last Heartbeat Update: 2026-05-30 02:18 CDT
