@@ -18,6 +18,7 @@ export function migrate() {
       kind TEXT NOT NULL DEFAULT 'unknown',
       environment TEXT NOT NULL DEFAULT 'homelab',
       criticality TEXT NOT NULL DEFAULT 'normal',
+      parent_host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -80,6 +81,10 @@ export function migrate() {
       UNIQUE(service_id, depends_on_service_id)
     );
   `);
+
+  const hostColumns = db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }> ;
+  const existingHostColumns = new Set(hostColumns.map(column => column.name));
+  if (!existingHostColumns.has('parent_host_id')) db.exec('ALTER TABLE hosts ADD COLUMN parent_host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL');
 
   const columns = db.prepare("PRAGMA table_info(services)").all() as Array<{ name: string }> ;
   const existing = new Set(columns.map(column => column.name));

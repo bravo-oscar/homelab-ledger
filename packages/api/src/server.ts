@@ -20,6 +20,7 @@ type HostInput = {
   kind?: string;
   environment?: string;
   criticality?: string;
+  parent_host_id?: number | null;
   notes?: string;
 };
 
@@ -87,15 +88,20 @@ app.get('/api/summary', async () => {
 });
 
 app.get('/api/hosts', async () => {
-  return db.prepare('SELECT * FROM hosts ORDER BY name').all();
+  return db.prepare(`
+    SELECT hosts.*, parent.name AS parent_host_name
+    FROM hosts
+    LEFT JOIN hosts AS parent ON parent.id = hosts.parent_host_id
+    ORDER BY hosts.name
+  `).all();
 });
 
 app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
   const body = request.body;
   const name = requiredString(body.name, 'name');
   const result = db.prepare(`
-    INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     name,
     body.hostname?.trim() || null,
@@ -103,6 +109,7 @@ app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
     body.kind?.trim() || 'unknown',
     body.environment?.trim() || 'homelab',
     body.criticality?.trim() || 'normal',
+    body.parent_host_id || null,
     body.notes?.trim() || ''
   );
   reply.status(201);
@@ -115,7 +122,7 @@ app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (re
   const name = requiredString(body.name, 'name');
   db.prepare(`
     UPDATE hosts
-    SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+    SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, parent_host_id = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
   `).run(
     name,
@@ -124,6 +131,7 @@ app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (re
     body.kind?.trim() || 'unknown',
     body.environment?.trim() || 'homelab',
     body.criticality?.trim() || 'normal',
+    body.parent_host_id || null,
     body.notes?.trim() || '',
     id
   );
