@@ -102,3 +102,7 @@ dt { color: #9fb4d8; font-size: 0.78rem; text-transform: uppercase; letter-spaci
 dd { margin: 3px 0 0; color: #e8ecf8; }
 .error { padding: 14px 16px; border-color: rgba(255,104,104,0.4); color: #ffaaaa; margin-bottom: 18px; }
 @media (max-width: 850px) { .hero { align-items: flex-start; flex-direction: column; } .cards, .serviceGrid, .gridTwo, .row, .toolbar { grid-template-columns: 1fr; } }
+.blastList { display: grid; gap: 10px; }
+.blastItem { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.45); color: #e8ecf8; box-shadow: none; padding: 12px; }
+.blastItem p { grid-column: 1 / -1; margin: 0; color: #9fb4d8; font-weight: 500; }
+.blastItem em { color: #8dc8ff; font-style: normal; font-weight: 800; }

@@ -358,6 +358,32 @@ app.get('/api/dependencies', async () => {
   `).all();
 });
 
+
+app.get('/api/dependencies/blast-radius', async () => {
+  return db.prepare(`
+    WITH RECURSIVE impact(root_id, dependent_id, depth, path) AS (
+      SELECT depends_on_service_id, service_id, 1, printf('%d', service_id)
+      FROM dependencies
+      UNION ALL
+      SELECT impact.root_id, dependencies.service_id, impact.depth + 1, impact.path || ',' || dependencies.service_id
+      FROM dependencies
+      JOIN impact ON dependencies.depends_on_service_id = impact.dependent_id
+      WHERE impact.depth < 8 AND instr(impact.path, printf('%d', dependencies.service_id)) = 0
+    )
+    SELECT root.id AS service_id,
+      root.name AS service_name,
+      root.status AS service_status,
+      COUNT(DISTINCT impact.dependent_id) AS affected_count,
+      GROUP_CONCAT(DISTINCT affected.name) AS affected_services
+    FROM services AS root
+    LEFT JOIN impact ON impact.root_id = root.id
+    LEFT JOIN services AS affected ON affected.id = impact.dependent_id
+    GROUP BY root.id
+    HAVING affected_count > 0
+    ORDER BY affected_count DESC, root.name
+  `).all();
+});
+
 app.post<{ Body: DependencyInput }>('/api/dependencies', async (request, reply) => {
   const body = request.body;
   if (!body.service_id || !body.depends_on_service_id) throw new Error('service_id and depends_on_service_id are required');
