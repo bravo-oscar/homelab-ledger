@@ -7,12 +7,15 @@ import fastifyStatic from '@fastify/static';
 import { db, migrate, seed } from './db.js';
 import { runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 import { scanCidr } from './discoveryScanner.js';
+import { importInventoryCsv, importTemplate } from './importer.js';
 
 migrate();
 seed();
 
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
+
+type ImportInput = { csv?: string };
 
 type HostInput = {
   name?: string;
@@ -90,6 +93,18 @@ app.setErrorHandler((error, _request, reply) => {
 });
 
 app.get('/health', async () => ({ ok: true, service: 'homelab-ledger-api' }));
+
+
+app.get('/api/import/template.csv', async (_request, reply) => {
+  reply.header('content-type', 'text/csv; charset=utf-8');
+  reply.header('content-disposition', 'attachment; filename="homelab-ledger-import-template.csv"');
+  return importTemplate;
+});
+
+app.post<{ Body: ImportInput }>('/api/import/inventory', async (request) => {
+  const csv = requiredString(request.body.csv, 'csv');
+  return importInventoryCsv(csv);
+});
 
 app.get('/api/export', async (_request, reply) => {
   const exportedAt = new Date().toISOString();
