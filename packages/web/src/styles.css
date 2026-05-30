@@ -57,8 +57,12 @@ textarea { min-height: 78px; resize: vertical; }
 .serviceTop { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; margin-bottom: 12px; }
 .service h3 { margin: 0 0 4px; }
 .service p { margin: 0; color: #9fb4d8; }
-.hostList { display: grid; gap: 10px; }
-.mini { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.hostList, .checkList { display: grid; gap: 10px; }
+.mini, .checkCard { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.checkCard { border: 1px solid rgba(255,255,255,0.1); background: rgba(9, 14, 30, 0.72); border-radius: 18px; padding: 16px; }
+.checkCard > div:first-child { display: grid; gap: 5px; }
+.checkToggle { display: flex; gap: 8px; align-items: center; color: #b9c5dc; }
+.checkToggle input { width: auto; }
 .mini div { display: grid; gap: 5px; }
 .mini span { color: #9fb4d8; }
 .mini p { margin: 0; color: #e8ecf8; }

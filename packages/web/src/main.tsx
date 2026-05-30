@@ -9,9 +9,11 @@ type Host = { id: number; name: string; hostname?: string; ip_address?: string; 
 type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; backup_policy: string; backup_method: string; snapshot_policy: string; rollback_plan: string; runbook: string; notes: string; last_check_message?: string; last_checked_at?: string };
 type Incident = { id: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; resolved_at?: string; notes: string };
 type CheckResult = { id: number; status: string; message: string; latency_ms?: number; checked_at: string; target: string };
+type Check = { id: number; service_id: number; service_name: string; service_status: string; kind: string; target: string; interval_seconds: number; enabled: number; last_status?: string; last_message?: string; last_checked_at?: string };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', notes: '' };
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', notes: '' };
+const emptyCheck = { service_id: '', kind: 'http', target: '', interval_seconds: '300', enabled: true };
 
 function statusClass(status: string) {
   if (status === 'healthy') return 'status healthy';
@@ -75,9 +77,12 @@ function App() {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [services, setServices] = useState<Service[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [checks, setChecks] = useState<Check[]>([]);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
+  const [checkForm, setCheckForm] = useState(emptyCheck);
+  const [editingCheckId, setEditingCheckId] = useState<number | null>(null);
   const [editingHostId, setEditingHostId] = useState<number | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
@@ -89,15 +94,15 @@ function App() {
   const [incidentFilter, setIncidentFilter] = useState('open');
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
-  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'incidents' | 'admin'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'incidents' | 'admin'>('dashboard');
 
   async function load() {
     setError(null);
     try {
-      const [summaryData, hostsData, servicesData, incidentsData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents')
+      const [summaryData, hostsData, servicesData, incidentsData, checksData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks')
       ]);
-      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
 
@@ -192,6 +197,42 @@ function App() {
 
   async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
 
+
+  async function saveCheck(event: FormEvent) {
+    event.preventDefault(); setBusy('save-check'); setError(null);
+    try {
+      const body = { ...checkForm, service_id: Number(checkForm.service_id), interval_seconds: Number(checkForm.interval_seconds), enabled: checkForm.enabled };
+      const path = editingCheckId ? `/api/checks/${editingCheckId}` : '/api/checks';
+      const method = editingCheckId ? 'PUT' : 'POST';
+      await jsonFetch(path, { method, body: JSON.stringify(body) });
+      setCheckForm(emptyCheck); setEditingCheckId(null); await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save check'); }
+    finally { setBusy(null); }
+  }
+
+  function editCheck(check: Check) {
+    setEditingCheckId(check.id);
+    setCheckForm({ service_id: String(check.service_id), kind: check.kind, target: check.target, interval_seconds: String(check.interval_seconds), enabled: check.enabled === 1 });
+    setActiveView('monitoring');
+  }
+
+  function cancelCheckEdit() { setEditingCheckId(null); setCheckForm(emptyCheck); }
+
+  async function toggleCheck(id: number) {
+    setBusy(`check-${id}`); setError(null);
+    try { await jsonFetch(`/api/checks/${id}/toggle`, { method: 'POST' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to toggle check'); }
+    finally { setBusy(null); }
+  }
+
+  async function deleteCheck(id: number) {
+    if (!confirm('Delete this check and its history?')) return;
+    setBusy(`check-${id}`); setError(null);
+    try { await jsonFetch(`/api/checks/${id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete check'); }
+    finally { setBusy(null); }
+  }
+
   function showServices(nextStatus = 'all', nextCriticality = 'all') {
     setActiveView('inventory');
     setStatusFilter(nextStatus);
@@ -262,7 +303,7 @@ function App() {
   return <main>
     <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button><a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
-    <nav className="tabs"><button className={activeView === 'dashboard' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('dashboard')}>Dashboard</button><button className={activeView === 'inventory' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('inventory')}>Inventory</button><button className={activeView === 'incidents' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('incidents')}>Incidents</button><button className={activeView === 'admin' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('admin')}>Admin</button></nav>
+    <nav className="tabs"><button className={activeView === 'dashboard' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('dashboard')}>Dashboard</button><button className={activeView === 'inventory' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('inventory')}>Inventory</button><button className={activeView === 'monitoring' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('monitoring')}>Monitoring</button><button className={activeView === 'incidents' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('incidents')}>Incidents</button><button className={activeView === 'admin' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('admin')}>Admin</button></nav>
 
     <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} hint="Open inventory" onClick={() => showHost(null)} /><Metric label="Services" value={summary?.services.count ?? '...'} hint="Open services" onClick={() => showServices('all')} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} hint="Open critical/high" onClick={() => showServices('all', 'high-critical')} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} hint="Open tickets" onClick={() => openIncidents('open')} /></section>
 
@@ -271,6 +312,14 @@ function App() {
     {activeView === 'inventory' && (selectedHost || selectedService) && <section className="panel focusPanel"><div className="panelHeader"><h2>{selectedService ? selectedService.name : selectedHost?.name}</h2><span>Focused view</span></div>{selectedHost && <p className="muted">{selectedHost.kind} · {selectedHost.hostname || selectedHost.ip_address || 'no address'} · {selectedHost.criticality}</p>}{selectedService && <div className="focusActions"><button onClick={() => void loadHistory(selectedService.id)}>Load check history</button><button className="secondary" onClick={() => openAdminForService(selectedService)}>Edit service</button>{selectedService.url && <a className="buttonLink secondaryLink" href={selectedService.url} target="_blank" rel="noreferrer">Open URL</a>}</div>}{selectedService?.last_check_message && <p className="checkMessage">{selectedService.last_check_message}</p>}{selectedService && histories[selectedService.id]?.length ? <ol className="historyList">{histories[selectedService.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : selectedService ? <p className="muted">Click Load check history for recent probe details.</p> : null}</section>}
 
     {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => showService(item.serviceId)}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
+
+
+    {activeView === 'monitoring' && <section className="gridTwo">
+      <form className="panel form" onSubmit={saveCheck}><h2>{editingCheckId ? 'Edit Check' : 'Add Check'}</h2><select value={checkForm.service_id} onChange={e => setCheckForm({ ...checkForm, service_id: e.target.value })} required><option value="">Choose service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><div className="row"><select value={checkForm.kind} onChange={e => setCheckForm({ ...checkForm, kind: e.target.value })}><option value="http">http</option><option value="tcp">tcp</option><option value="smtp">smtp</option></select><input placeholder="Interval seconds" value={checkForm.interval_seconds} onChange={e => setCheckForm({ ...checkForm, interval_seconds: e.target.value })} /></div><input placeholder="Target, e.g. https://host/health or 10.2.3.5:8006" value={checkForm.target} onChange={e => setCheckForm({ ...checkForm, target: e.target.value })} required /><label className="checkToggle"><input type="checkbox" checked={checkForm.enabled} onChange={e => setCheckForm({ ...checkForm, enabled: e.target.checked })} /> Enabled</label><div className="formActions"><button disabled={busy === 'save-check'}>{busy === 'save-check' ? 'Saving...' : editingCheckId ? 'Save check' : 'Add check'}</button>{editingCheckId && <button type="button" className="secondary" onClick={cancelCheckEdit}>Cancel</button>}</div></form>
+      <section className="panel"><div className="panelHeader"><h2>Monitoring Notes</h2><span>{checks.filter(check => check.enabled).length} enabled</span></div><p className="muted">HTTP checks validate reachability plus TLS. TCP/SMTP checks validate ports are reachable. Service status uses the worst current check, so one bad check still keeps attention on the service.</p><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>Sync derived checks</button></section>
+    </section>}
+
+    {activeView === 'monitoring' && <section className="panel"><div className="panelHeader"><h2>Checks</h2><span>{checks.length} total</span></div><div className="checkList">{checks.map(check => <article className="checkCard" key={check.id}><div><div className="cardTitle"><strong>{check.service_name}</strong><span className={statusClass(check.last_status ?? 'unknown')}>{check.last_status ?? 'unknown'}</span></div><span>{check.kind.toUpperCase()} · {check.target}</span><span>{check.enabled ? 'enabled' : 'disabled'} · every {check.interval_seconds}s</span>{check.last_message && <p className="checkMessage">{check.last_message}</p>}{check.last_checked_at && <span>Last checked {check.last_checked_at}</span>}</div><div className="manageActions"><button className="secondary small" onClick={() => editCheck(check)}>Edit</button><button className="secondary small" disabled={busy === `check-${check.id}`} onClick={() => void toggleCheck(check.id)}>{check.enabled ? 'Disable' : 'Enable'}</button><button className="danger small" disabled={busy === `check-${check.id}`} onClick={() => void deleteCheck(check.id)}>Delete</button></div></article>)}{checks.length === 0 && <p className="muted">No checks yet. Sync checks or add one manually.</p>}</div></section>}
 
     {activeView === 'admin' && <section className="gridTwo">
       <form className="panel form" onSubmit={saveHost}><h2>{editingHostId ? 'Edit Host' : 'Add Host'}</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><div className="formActions"><button disabled={busy === 'add-host'}>{busy === 'add-host' ? 'Saving...' : editingHostId ? 'Save host' : 'Add host'}</button>{editingHostId && <button type="button" className="secondary" onClick={cancelHostEdit}>Cancel</button>}</div></form>
