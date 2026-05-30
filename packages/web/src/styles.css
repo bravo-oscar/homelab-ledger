@@ -53,6 +53,15 @@ button.danger { background: #ff6868; color: #210707; box-shadow: 0 12px 35px rgb
 input, select, textarea { width: 100%; border: 1px solid rgba(255,255,255,.13); border-radius: 14px; padding: 11px 12px; background: rgba(3,8,20,.78); color: #e8ecf8; font: inherit; }
 textarea { min-height: 78px; resize: vertical; }
 .importBox { min-height: 320px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .86rem; white-space: pre; overflow: auto; }
+.previewStats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.previewStats span { border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(3,8,20,.45); padding: 10px; color: #dbeafe; font-weight: 800; }
+.warningBox { border: 1px solid rgba(255,206,100,.35); border-radius: 16px; background: rgba(255,206,100,.08); padding: 12px; margin-bottom: 12px; color: #ffdf91; }
+.warningBox p { margin: 6px 0 0; color: #ffdf91; }
+.previewList { display: grid; gap: 8px; max-height: 420px; overflow: auto; }
+.previewItem { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.45); padding: 12px; display: grid; gap: 4px; }
+.previewItem span { color: #9fb4d8; font-size: .82rem; }
+.previewItem em { color: #8dc8ff; font-style: normal; font-weight: 800; }
+.previewItem p { margin: 0; color: #ffdf91; font-size: .88rem; }
 .serviceGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .service, .mini { padding: 16px; }
 .serviceTop { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; margin-bottom: 12px; }

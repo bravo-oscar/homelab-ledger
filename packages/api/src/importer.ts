@@ -8,6 +8,9 @@ service,,,,,,,,,Proxmox Web UI,pve1,web,https://10.2.3.5:8006,8006,critical,Prox
 `;
 
 type Row = Record<string, string>;
+type ParsedRow = { rowNumber: number; row: Row };
+type ImportAction = 'create' | 'update' | 'skip';
+type PreviewItem = { rowNumber: number; type: 'device' | 'service'; name: string; action: ImportAction; warnings: string[] };
 
 function parseCsvLine(line: string) {
   const values: string[] = [];
@@ -32,19 +35,42 @@ function parseCsvLine(line: string) {
   return values;
 }
 
-function parseCsv(csv: string) {
-  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter(line => line.trim().length > 0 && !line.trim().startsWith('#'));
+function parseCsv(csv: string): ParsedRow[] {
+  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).map((line, index) => ({ line, rowNumber: index + 1 })).filter(item => item.line.trim().length > 0 && !item.line.trim().startsWith('#'));
   if (lines.length < 2) return [];
-  const headers = parseCsvLine(lines[0]).map(header => header.trim());
-  return lines.slice(1).map(line => {
-    const values = parseCsvLine(line);
-    return Object.fromEntries(headers.map((header, index) => [header, values[index]?.trim() ?? ''])) as Row;
+  const headers = parseCsvLine(lines[0].line).map(header => header.trim());
+  return lines.slice(1).map(item => {
+    const values = parseCsvLine(item.line);
+    return { rowNumber: item.rowNumber, row: Object.fromEntries(headers.map((header, index) => [header, values[index]?.trim() ?? ''])) as Row };
   });
+}
+
+function rowKind(row: Row): 'device' | 'service' | null {
+  const recordType = (row.record_type || '').toLowerCase();
+  if (recordType === 'device') return 'device';
+  if (recordType === 'service') return 'service';
+  if (row.service_name?.trim()) return 'service';
+  if (row.device_name?.trim()) return 'device';
+  return null;
+}
+
+function splitRows(rows: ParsedRow[]) {
+  return {
+    deviceRows: rows.filter(item => rowKind(item.row) === 'device'),
+    serviceRows: rows.filter(item => rowKind(item.row) === 'service'),
+    skippedRows: rows.filter(item => rowKind(item.row) === null)
+  };
 }
 
 function hostIdByName(name: string) {
   if (!name) return null;
   const row = db.prepare('SELECT id FROM hosts WHERE name = ?').get(name) as { id: number } | undefined;
+  return row?.id ?? null;
+}
+
+function serviceIdByName(name: string) {
+  if (!name) return null;
+  const row = db.prepare('SELECT id FROM services WHERE name = ?').get(name) as { id: number } | undefined;
   return row?.id ?? null;
 }
 
@@ -59,10 +85,56 @@ function numberOrNull(value: string) {
   return Number.isFinite(number) ? number : null;
 }
 
+export function previewInventoryCsv(csv: string) {
+  const rows = parseCsv(csv);
+  const { deviceRows, serviceRows, skippedRows } = splitRows(rows);
+  const incomingDevices = new Set(deviceRows.map(item => item.row.device_name?.trim()).filter(Boolean));
+  const warnings: string[] = [];
+  const items: PreviewItem[] = [];
+  let creates = 0;
+  let updates = 0;
+  let skips = 0;
+
+  for (const item of skippedRows) {
+    skips += 1;
+    warnings.push(`Row ${item.rowNumber}: skipped because record_type/name is missing`);
+  }
+
+  for (const item of deviceRows) {
+    const name = item.row.device_name?.trim() ?? '';
+    const itemWarnings: string[] = [];
+    if (!name) itemWarnings.push('device_name is required');
+    const parentName = item.row.parent_device_name?.trim() ?? '';
+    if (parentName && !hostIdByName(parentName) && !incomingDevices.has(parentName)) itemWarnings.push(`parent device not found: ${parentName}`);
+    const action: ImportAction = name ? (hostIdByName(name) ? 'update' : 'create') : 'skip';
+    if (action === 'create') creates += 1;
+    if (action === 'update') updates += 1;
+    if (action === 'skip') skips += 1;
+    warnings.push(...itemWarnings.map(warning => `Row ${item.rowNumber}: ${warning}`));
+    items.push({ rowNumber: item.rowNumber, type: 'device', name: name || '(missing device_name)', action, warnings: itemWarnings });
+  }
+
+  for (const item of serviceRows) {
+    const name = item.row.service_name?.trim() ?? '';
+    const deviceName = item.row.service_device_name?.trim() || item.row.device_name?.trim() || '';
+    const itemWarnings: string[] = [];
+    if (!name) itemWarnings.push('service_name is required');
+    if (deviceName && !hostIdByName(deviceName) && !incomingDevices.has(deviceName)) itemWarnings.push(`device not found: ${deviceName}`);
+    if (item.row.service_port?.trim() && numberOrNull(item.row.service_port) === null) itemWarnings.push(`invalid service_port: ${item.row.service_port}`);
+    const action: ImportAction = name ? (serviceIdByName(name) ? 'update' : 'create') : 'skip';
+    if (action === 'create') creates += 1;
+    if (action === 'update') updates += 1;
+    if (action === 'skip') skips += 1;
+    warnings.push(...itemWarnings.map(warning => `Row ${item.rowNumber}: ${warning}`));
+    items.push({ rowNumber: item.rowNumber, type: 'service', name: name || '(missing service_name)', action, warnings: itemWarnings });
+  }
+
+  return { rows: rows.length, devices: deviceRows.length, services: serviceRows.length, creates, updates, skips, warnings, items };
+}
+
 export function importInventoryCsv(csv: string) {
   const rows = parseCsv(csv);
-  const deviceRows = rows.filter(row => (row.record_type || '').toLowerCase() === 'device' || row.device_name);
-  const serviceRows = rows.filter(row => (row.record_type || '').toLowerCase() === 'service' || row.service_name);
+  const { deviceRows, serviceRows } = splitRows(rows);
 
   const upsertHost = db.prepare(`
     INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, notes)
@@ -101,7 +173,8 @@ export function importInventoryCsv(csv: string) {
 
   db.exec('BEGIN');
   try {
-    for (const row of deviceRows) {
+    for (const item of deviceRows) {
+      const row = item.row;
       const name = row.device_name?.trim();
       if (!name) continue;
       upsertHost.run(
@@ -117,7 +190,8 @@ export function importInventoryCsv(csv: string) {
       devices += 1;
     }
 
-    for (const row of serviceRows) {
+    for (const item of serviceRows) {
+      const row = item.row;
       const name = row.service_name?.trim();
       if (!name) continue;
       const deviceName = row.service_device_name?.trim() || row.device_name?.trim() || '';

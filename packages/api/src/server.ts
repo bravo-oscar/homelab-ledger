@@ -7,7 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { db, migrate, seed } from './db.js';
 import { runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 import { scanCidr } from './discoveryScanner.js';
-import { importInventoryCsv, importTemplate } from './importer.js';
+import { importInventoryCsv, importTemplate, previewInventoryCsv } from './importer.js';
 
 migrate();
 seed();
@@ -99,6 +99,11 @@ app.get('/api/import/template.csv', async (_request, reply) => {
   reply.header('content-type', 'text/csv; charset=utf-8');
   reply.header('content-disposition', 'attachment; filename="homelab-ledger-import-template.csv"');
   return importTemplate;
+});
+
+app.post<{ Body: ImportInput }>('/api/import/preview', async (request) => {
+  const csv = requiredString(request.body.csv, 'csv');
+  return previewInventoryCsv(csv);
 });
 
 app.post<{ Body: ImportInput }>('/api/import/inventory', async (request) => {

@@ -13,6 +13,8 @@ type Check = { id: number; service_id: number; service_name: string; service_sta
 type DiscoveryCandidate = { id: number; ip_address: string; hostname?: string; open_ports: string; guessed_kind: string; status: string; notes: string; first_seen_at: string; last_seen_at: string };
 type Dependency = { id: number; service_id: number; depends_on_service_id: number; service_name: string; depends_on_service_name: string; notes: string };
 type RecoveryPoint = { id: number; service_id?: number; service_name?: string; label: string; kind: string; status: string; artifact_ref: string; notes: string; created_at: string };
+type ImportPreviewItem = { rowNumber: number; type: 'device' | 'service'; name: string; action: 'create' | 'update' | 'skip'; warnings: string[] };
+type ImportPreview = { rows: number; devices: number; services: number; creates: number; updates: number; skips: number; warnings: string[]; items: ImportPreviewItem[] };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', parent_host_id: '', notes: '' };
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', notes: '' };
@@ -99,6 +101,7 @@ function App() {
   const [recoveryForm, setRecoveryForm] = useState(emptyRecoveryPoint);
   const [importCsv, setImportCsv] = useState('');
   const [importResult, setImportResult] = useState<string | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const [editingCheckId, setEditingCheckId] = useState<number | null>(null);
   const [editingHostId, setEditingHostId] = useState<number | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
@@ -255,11 +258,21 @@ function App() {
 
 
 
+  async function previewImport() {
+    setBusy('preview-import'); setError(null); setImportResult(null);
+    try {
+      const result = await jsonFetch<ImportPreview>('/api/import/preview', { method: 'POST', body: JSON.stringify({ csv: importCsv }) });
+      setImportPreview(result);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to preview import'); }
+    finally { setBusy(null); }
+  }
+
   async function importInventory(event: FormEvent) {
     event.preventDefault(); setBusy('import'); setError(null); setImportResult(null);
     try {
       const result = await jsonFetch<{ devices: number; services: number; checksCreated: number; warnings: string[] }>('/api/import/inventory', { method: 'POST', body: JSON.stringify({ csv: importCsv }) });
       setImportResult(`Imported/updated ${result.devices} devices and ${result.services} services. Created ${result.checksCreated} checks.${result.warnings.length ? ` Warnings: ${result.warnings.join('; ')}` : ''}`);
+      setImportPreview(null);
       await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to import inventory'); }
     finally { setBusy(null); }
@@ -425,7 +438,7 @@ function App() {
     {activeView === 'discovery' && <section className="panel"><div className="panelHeader"><h2>Candidates</h2><span>{candidates.length} total</span></div><div className="checkList">{candidates.map(candidate => <article className="checkCard" key={candidate.id}><div><div className="cardTitle"><strong>{candidate.hostname || candidate.ip_address}</strong><span className={statusClass(candidate.status)}>{candidate.status}</span></div><span>{candidate.ip_address} · {candidate.guessed_kind}</span><span>Ports {candidate.open_ports || '[]'} · last seen {candidate.last_seen_at}</span>{candidate.notes && <p className="checkMessage">{candidate.notes}</p>}</div><div className="manageActions">{candidate.status !== 'imported' && <button className="secondary small" disabled={busy === `candidate-${candidate.id}`} onClick={() => void importCandidate(candidate)}>Import device</button>}{candidate.status !== 'ignored' && <button className="secondary small" disabled={busy === `candidate-${candidate.id}`} onClick={() => void ignoreCandidate(candidate.id)}>Ignore</button>}</div></article>)}{candidates.length === 0 && <p className="muted">No candidates yet. Add one manually for now, active scanning comes next.</p>}</div></section>}
 
 
-    {activeView === 'import' && <section className="gridTwo"><form className="panel form" onSubmit={importInventory}><h2>Bulk Import</h2><p className="muted">{importHint}</p><div className="formActions"><a className="buttonLink secondaryLink" href="/api/import/template.csv">Download CSV template</a><button disabled={busy === 'import'}>{busy === 'import' ? 'Importing...' : 'Import CSV'}</button></div><textarea className="importBox" placeholder="Paste completed CSV template here" value={importCsv} onChange={e => setImportCsv(e.target.value)} required />{importResult && <p className="checkMessage">{importResult}</p>}</form><section className="panel"><div className="panelHeader"><h2>Import Rules</h2><span>safe upsert</span></div><p className="muted">Rows with record_type=device create/update Devices by device_name. Rows with record_type=service create/update Services by service_name. Services link to Devices using service_device_name.</p><p className="muted">CSV import does not delete anything. That is deliberate. Teeth, but not chainsaw mode.</p></section></section>}
+    {activeView === 'import' && <section className="gridTwo"><form className="panel form" onSubmit={importInventory}><h2>Bulk Import</h2><p className="muted">{importHint}</p><div className="formActions"><a className="buttonLink secondaryLink" href="/api/import/template.csv">Download CSV template</a><button type="button" className="secondary" disabled={busy === 'preview-import' || !importCsv.trim()} onClick={() => void previewImport()}>{busy === 'preview-import' ? 'Previewing...' : 'Preview CSV'}</button><button disabled={busy === 'import' || !importCsv.trim()}>{busy === 'import' ? 'Importing...' : 'Import CSV'}</button></div><textarea className="importBox" placeholder="Paste completed CSV template here" value={importCsv} onChange={e => { setImportCsv(e.target.value); setImportPreview(null); setImportResult(null); }} required />{importResult && <p className="checkMessage">{importResult}</p>}</form><section className="panel"><div className="panelHeader"><h2>Import Preview</h2><span>{importPreview ? `${importPreview.rows} rows` : 'dry run'}</span></div>{importPreview ? <><div className="previewStats"><span>{importPreview.devices} devices</span><span>{importPreview.services} services</span><span>{importPreview.creates} create</span><span>{importPreview.updates} update</span><span>{importPreview.skips} skip</span></div>{importPreview.warnings.length > 0 && <div className="warningBox"><strong>Warnings</strong>{importPreview.warnings.map(warning => <p key={warning}>{warning}</p>)}</div>}<div className="previewList">{importPreview.items.slice(0, 30).map(item => <article key={`${item.rowNumber}-${item.type}-${item.name}`} className="previewItem"><span>Row {item.rowNumber}</span><strong>{item.name}</strong><em>{item.type} · {item.action}</em>{item.warnings.map(warning => <p key={warning}>{warning}</p>)}</article>)}</div>{importPreview.items.length > 30 && <p className="muted">Showing first 30 rows. Import will process all rows.</p>}</> : <><p className="muted">Preview before importing to see creates, updates, skipped rows, and missing device links.</p><p className="muted">CSV import does not delete anything. That is deliberate. Teeth, but not chainsaw mode.</p></>}</section></section>}
 
     {activeView === 'admin' && <section className="gridTwo">
       <form className="panel form" onSubmit={saveHost}><h2>{editingHostId ? 'Edit Device' : 'Add Device'}</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind, e.g. proxmox, switch, access-point, lxc" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><select value={hostForm.parent_host_id} onChange={e => setHostForm({ ...hostForm, parent_host_id: e.target.value })}><option value="">No parent device / physical gear</option>{hosts.filter(host => host.id !== editingHostId).map(host => <option key={host.id} value={host.id}>Runs on / depends on {host.name}</option>)}</select><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><div className="formActions"><button disabled={busy === 'add-host'}>{busy === 'add-host' ? 'Saving...' : editingHostId ? 'Save host' : 'Add host'}</button>{editingHostId && <button type="button" className="secondary" onClick={cancelHostEdit}>Cancel</button>}</div></form>
