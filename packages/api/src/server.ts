@@ -50,6 +50,22 @@ app.setErrorHandler((error, _request, reply) => {
 
 app.get('/health', async () => ({ ok: true, service: 'homelab-ledger-api' }));
 
+app.get('/api/export', async (_request, reply) => {
+  const exportedAt = new Date().toISOString();
+  const data = {
+    schemaVersion: 1,
+    exportedAt,
+    hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
+    services: db.prepare('SELECT * FROM services ORDER BY id').all(),
+    checks: db.prepare('SELECT * FROM checks ORDER BY id').all(),
+    dependencies: db.prepare('SELECT * FROM dependencies ORDER BY id').all(),
+    incidents: db.prepare('SELECT * FROM incidents ORDER BY id').all()
+  };
+  reply.header('content-type', 'application/json');
+  reply.header('content-disposition', `attachment; filename="homelab-ledger-export-${exportedAt.slice(0, 10)}.json"`);
+  return data;
+});
+
 app.get('/api/summary', async () => {
   const hosts = db.prepare('SELECT COUNT(*) as count FROM hosts').get();
   const services = db.prepare('SELECT COUNT(*) as count FROM services').get();

@@ -62,3 +62,15 @@ sudo systemctl restart homelab-ledger
 SQLite DB path defaults to `data/homelab-ledger.sqlite`. In production, use `/var/lib/homelab-ledger/homelab-ledger.sqlite` or a Docker volume.
 
 Back up the DB file plus `-wal` and `-shm` files when WAL mode is active.
+
+## Backup helper
+
+Install `sqlite3` if available, then run:
+
+```bash
+sudo HOMELAB_LEDGER_DB=/var/lib/homelab-ledger/homelab-ledger.sqlite ./scripts/backup-db.sh
+```
+
+Backups default to `/var/backups/homelab-ledger/` and include SHA256 checksums.
+
+The UI also has an `Export JSON` link for a portable inventory/check/runbook export. The SQLite backup is the authoritative restore artifact.

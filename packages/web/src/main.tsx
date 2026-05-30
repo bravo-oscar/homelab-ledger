@@ -207,7 +207,7 @@ function App() {
   ].slice(0, 10);
 
   return <main>
-    <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run HTTP checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync URL checks'}</button></div></header>
+    <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run HTTP checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync URL checks'}</button><a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
     <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} /><Metric label="Services" value={summary?.services.count ?? '...'} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} /></section>
 

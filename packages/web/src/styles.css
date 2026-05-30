@@ -8,7 +8,7 @@ main { width: min(1180px, calc(100% - 32px)); margin: 0 auto; padding: 40px 0; }
 h1 { font-size: clamp(2.5rem, 6vw, 5rem); line-height: 0.9; margin: 0; }
 h2 { margin-top: 0; }
 .subtitle { color: #b9c5dc; font-size: 1.15rem; max-width: 680px; }
-button { border: 0; border-radius: 999px; padding: 13px 18px; background: #79ffa8; color: #07120b; font-weight: 800; cursor: pointer; box-shadow: 0 12px 35px rgba(121, 255, 168, 0.18); }
+button, .buttonLink { border: 0; border-radius: 999px; padding: 13px 18px; background: #79ffa8; color: #07120b; font-weight: 800; cursor: pointer; box-shadow: 0 12px 35px rgba(121, 255, 168, 0.18); text-decoration: none; display: inline-block; }
 button:disabled { opacity: 0.6; cursor: wait; }
 button.small { padding: 8px 11px; font-size: .8rem; margin-top: 10px; width: fit-content; }
 button.secondary { background: #8dc8ff; box-shadow: 0 12px 35px rgba(141, 200, 255, 0.14); }
