@@ -80,6 +80,19 @@ export function migrate() {
       notes TEXT NOT NULL DEFAULT '',
       UNIQUE(service_id, depends_on_service_id)
     );
+
+    CREATE TABLE IF NOT EXISTS discovery_candidates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ip_address TEXT NOT NULL,
+      hostname TEXT,
+      open_ports TEXT NOT NULL DEFAULT '[]',
+      guessed_kind TEXT NOT NULL DEFAULT 'unknown',
+      status TEXT NOT NULL DEFAULT 'new',
+      notes TEXT NOT NULL DEFAULT '',
+      first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(ip_address)
+    );
   `);
 
   const hostColumns = db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }> ;

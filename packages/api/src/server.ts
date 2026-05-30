@@ -32,6 +32,14 @@ type CheckInput = {
   enabled?: boolean | number;
 };
 
+type DiscoveryCandidateInput = {
+  ip_address?: string;
+  hostname?: string;
+  open_ports?: string;
+  guessed_kind?: string;
+  notes?: string;
+};
+
 type ServiceInput = {
   host_id?: number | null;
   name?: string;
@@ -69,6 +77,7 @@ app.get('/api/export', async (_request, reply) => {
     exportedAt,
     hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
     services: db.prepare('SELECT * FROM services ORDER BY id').all(),
+    discoveryCandidates: db.prepare('SELECT * FROM discovery_candidates ORDER BY id').all(),
     checks: db.prepare('SELECT * FROM checks ORDER BY id').all(),
     dependencies: db.prepare('SELECT * FROM dependencies ORDER BY id').all(),
     incidents: db.prepare('SELECT * FROM incidents ORDER BY id').all()
@@ -322,7 +331,6 @@ app.get<{ Params: { id: string } }>('/api/services/:id/check-results', async (re
 app.post<{ Body: CheckInput }>('/api/checks', async (request, reply) => {
   const body = request.body;
   if (!body.service_id) throw new Error('service_id is required');
-  if (!body.service_id) throw new Error('service_id is required');
   const target = requiredString(body.target, 'target');
   const result = db.prepare(`
     INSERT INTO checks (service_id, kind, target, interval_seconds)
@@ -361,6 +369,57 @@ app.post<{ Params: { id: string } }>('/api/checks/:id/toggle', async (request) =
 app.delete<{ Params: { id: string } }>('/api/checks/:id', async (request) => {
   db.prepare('DELETE FROM checks WHERE id = ?').run(Number(request.params.id));
   return { ok: true };
+});
+
+
+app.get('/api/discovery/candidates', async () => {
+  return db.prepare(`
+    SELECT *
+    FROM discovery_candidates
+    ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'reviewing' THEN 1 WHEN 'imported' THEN 2 ELSE 3 END, last_seen_at DESC
+  `).all();
+});
+
+app.post<{ Body: DiscoveryCandidateInput }>('/api/discovery/candidates', async (request, reply) => {
+  const body = request.body;
+  const ipAddress = requiredString(body.ip_address, 'ip_address');
+  const result = db.prepare(`
+    INSERT INTO discovery_candidates (ip_address, hostname, open_ports, guessed_kind, notes)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(ip_address) DO UPDATE SET
+      hostname = excluded.hostname,
+      open_ports = excluded.open_ports,
+      guessed_kind = excluded.guessed_kind,
+      notes = excluded.notes,
+      last_seen_at = CURRENT_TIMESTAMP,
+      status = CASE discovery_candidates.status WHEN 'ignored' THEN 'ignored' ELSE 'new' END
+  `).run(
+    ipAddress,
+    body.hostname?.trim() || null,
+    body.open_ports?.trim() || '[]',
+    body.guessed_kind?.trim() || 'unknown',
+    body.notes?.trim() || ''
+  );
+  reply.status(201);
+  return db.prepare('SELECT * FROM discovery_candidates WHERE ip_address = ?').get(ipAddress) ?? db.prepare('SELECT * FROM discovery_candidates WHERE id = ?').get(result.lastInsertRowid);
+});
+
+app.post<{ Params: { id: string } }>('/api/discovery/candidates/:id/ignore', async (request) => {
+  db.prepare("UPDATE discovery_candidates SET status = 'ignored', last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
+  return db.prepare('SELECT * FROM discovery_candidates WHERE id = ?').get(Number(request.params.id));
+});
+
+app.post<{ Params: { id: string }; Body: { name?: string; kind?: string; criticality?: string } }>('/api/discovery/candidates/:id/import-device', async (request) => {
+  const id = Number(request.params.id);
+  const candidate = db.prepare('SELECT * FROM discovery_candidates WHERE id = ?').get(id) as { ip_address: string; hostname?: string; guessed_kind: string; notes: string } | undefined;
+  if (!candidate) throw new Error('candidate not found');
+  const name = request.body.name?.trim() || candidate.hostname || candidate.ip_address;
+  const result = db.prepare(`
+    INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, notes)
+    VALUES (?, ?, ?, ?, 'homelab', ?, ?)
+  `).run(name, candidate.hostname || null, candidate.ip_address, request.body.kind?.trim() || candidate.guessed_kind || 'unknown', request.body.criticality?.trim() || 'normal', candidate.notes || 'Imported from discovery candidate.');
+  db.prepare("UPDATE discovery_candidates SET status = 'imported', last_seen_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
+  return db.prepare('SELECT * FROM hosts WHERE id = ?').get(result.lastInsertRowid);
 });
 
 app.post('/api/checks/sync', async () => syncUrlChecks());

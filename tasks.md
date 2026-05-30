@@ -1,15 +1,15 @@
-# Project: Homelab Ledger device terminology
-Goal: Make inventory language fit network gear better by using Device in the UI and adding parent/runs-on relationships for VMs/LXCs.
+# Project: Homelab Ledger discovery candidates
+Goal: Add safe network discovery candidate storage and UI review actions without auto-importing unknown devices.
 
 ## Progress
-- [ ] Step 1: Rename UI host wording -> Status: Done
-- [ ] Step 2: Add parent device relationship -> Status: Done
-- [ ] Step 3: Surface relationship hints in UI -> Status: Done
+- [ ] Step 1: Add discovery candidate schema/API -> Status: Done
+- [ ] Step 2: Add Discovery UI -> Status: Done
+- [ ] Step 3: Add candidate review actions -> Status: Done
 - [ ] Step 4: Verify, commit, push, watch CI -> Status: Done
 
 ## State/Context
 - Project path: /home/claudio/.openclaw/workspace/projects/homelab-ledger
-- Decision: Keep database table named hosts for now, use Device terminology in UI to avoid churn.
+- Safety: Discovery candidates are manually entered/reviewed for now. No active LAN scanning yet.
 - Blockers: None
-- QA: npm run check passed, npm run build passed, local API verified parent device relationship, GitHub Actions CI passed for commit 8bc42ea.
-- Last Heartbeat Update: 2026-05-29 23:00 CDT
+- QA: npm run check passed, npm run build passed, local API verified candidate add/list/import, GitHub Actions CI passed for commit e180ca7.
+- Last Heartbeat Update: 2026-05-29 23:07 CDT
