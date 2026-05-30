@@ -106,3 +106,7 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .blastItem { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.45); color: #e8ecf8; box-shadow: none; padding: 12px; }
 .blastItem p { grid-column: 1 / -1; margin: 0; color: #9fb4d8; font-weight: 500; }
 .blastItem em { color: #8dc8ff; font-style: normal; font-weight: 800; }
+.dependencyContext { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
+.dependencyContext > div { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.42); padding: 12px; display: grid; gap: 8px; }
+.inlineLink { width: fit-content; background: rgba(141,200,255,.16); color: #dbeafe; box-shadow: none; padding: 8px 11px; font-size: .82rem; }
+@media (max-width: 850px) { .dependencyContext { grid-template-columns: 1fr; } }
