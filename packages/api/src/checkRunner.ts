@@ -35,10 +35,10 @@ function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ stat
       timeout: 8000,
       rejectUnauthorized
     }, (response) => {
+      const socket = response.socket as unknown as { getPeerCertificate?: () => { valid_to?: string } } | null;
+      const cert = socket?.getPeerCertificate?.();
       response.resume();
       response.on('end', () => {
-        const socket = response.socket as unknown as { getPeerCertificate?: () => { valid_to?: string } };
-        const cert = socket.getPeerCertificate?.();
         resolve({
           statusCode: response.statusCode ?? 0,
           statusMessage: response.statusMessage ?? '',
