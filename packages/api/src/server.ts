@@ -31,6 +31,9 @@ type ServiceInput = {
   port?: number | null;
   criticality?: string;
   backup_policy?: string;
+  backup_method?: string;
+  snapshot_policy?: string;
+  rollback_plan?: string;
   runbook?: string;
   notes?: string;
 };
@@ -154,8 +157,8 @@ app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
   const name = requiredString(body.name, 'name');
   const url = body.url?.trim() || null;
   const result = db.prepare(`
-    INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, runbook, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     body.host_id || null,
     name,
@@ -164,6 +167,9 @@ app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
     body.port || null,
     body.criticality?.trim() || 'normal',
     body.backup_policy?.trim() || '',
+    body.backup_method?.trim() || '',
+    body.snapshot_policy?.trim() || '',
+    body.rollback_plan?.trim() || '',
     body.runbook?.trim() || '',
     body.notes?.trim() || ''
   );
@@ -185,7 +191,7 @@ app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', asy
   const name = requiredString(body.name, 'name');
   db.prepare(`
     UPDATE services
-    SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, runbook = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+    SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, backup_method = ?, snapshot_policy = ?, rollback_plan = ?, runbook = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
   `).run(
     body.host_id || null,
@@ -195,6 +201,9 @@ app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', asy
     body.port || null,
     body.criticality?.trim() || 'normal',
     body.backup_policy?.trim() || '',
+    body.backup_method?.trim() || '',
+    body.snapshot_policy?.trim() || '',
+    body.rollback_plan?.trim() || '',
     body.runbook?.trim() || '',
     body.notes?.trim() || '',
     id
@@ -209,7 +218,7 @@ app.delete<{ Params: { id: string } }>('/api/services/:id', async (request) => {
 
 app.get('/api/risks', async () => {
   const rows = db.prepare(`
-    SELECT id, name, status, url, backup_policy, runbook, last_check_message
+    SELECT id, name, status, url, backup_policy, snapshot_policy, rollback_plan, runbook, last_check_message
     FROM (
       SELECT services.*,
         (
@@ -222,7 +231,7 @@ app.get('/api/risks', async () => {
         ) AS last_check_message
       FROM services
     )
-  `).all() as Array<{ id: number; name: string; status: string; url?: string; backup_policy: string; runbook: string; last_check_message?: string }>;
+  `).all() as Array<{ id: number; name: string; status: string; url?: string; backup_policy: string; snapshot_policy: string; rollback_plan: string; runbook: string; last_check_message?: string }>;
 
   const risks = [];
   for (const service of rows) {
@@ -231,6 +240,8 @@ app.get('/api/risks', async () => {
     if (service.url?.startsWith('http://')) risks.push({ serviceId: service.id, level: 'down', message: `${service.name} uses insecure HTTP` });
     if (service.last_check_message?.includes('TLS_INVALID')) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} has a certificate issue` });
     if (!service.backup_policy?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing backup notes` });
+    if (!service.snapshot_policy?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing snapshot policy` });
+    if (!service.rollback_plan?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing rollback plan` });
     if (!service.runbook?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing a runbook` });
   }
   return risks;

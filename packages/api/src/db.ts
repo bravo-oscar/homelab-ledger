@@ -33,6 +33,9 @@ export function migrate() {
       criticality TEXT NOT NULL DEFAULT 'normal',
       status TEXT NOT NULL DEFAULT 'unknown',
       backup_policy TEXT NOT NULL DEFAULT '',
+      backup_method TEXT NOT NULL DEFAULT '',
+      snapshot_policy TEXT NOT NULL DEFAULT '',
+      rollback_plan TEXT NOT NULL DEFAULT '',
       runbook TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -77,6 +80,13 @@ export function migrate() {
       UNIQUE(service_id, depends_on_service_id)
     );
   `);
+
+  const columns = db.prepare("PRAGMA table_info(services)").all() as Array<{ name: string }> ;
+  const existing = new Set(columns.map(column => column.name));
+  const addColumn = (name: string, definition: string) => { if (!existing.has(name)) db.exec(`ALTER TABLE services ADD COLUMN ${name} ${definition}`); };
+  addColumn('backup_method', "TEXT NOT NULL DEFAULT ''");
+  addColumn('snapshot_policy', "TEXT NOT NULL DEFAULT ''");
+  addColumn('rollback_plan', "TEXT NOT NULL DEFAULT ''");
 }
 
 export function seed() {
@@ -90,8 +100,8 @@ export function seed() {
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const insertService = db.prepare(`
-    INSERT INTO services (host_id, name, kind, url, port, criticality, status, backup_policy, runbook, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO services (host_id, name, kind, url, port, criticality, status, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const insertCheck = db.prepare(`
     INSERT INTO checks (service_id, kind, target, interval_seconds)
@@ -105,8 +115,8 @@ export function seed() {
     insertHost.run('Example VPS', 'example-vps', null, 'vps', 'production', 'normal', 'Demo public host.');
 
     const demoPort = Number(process.env.PORT ?? 4010);
-    insertService.run(1, 'Homelab Ledger', 'web', `http://localhost:${demoPort}/health`, demoPort, 'normal', 'unknown', 'SQLite file under data/.', 'Restart the API service and inspect logs.', 'This app.');
-    insertService.run(3, 'Example Public Site', 'web', 'https://example.com/', 443, 'normal', 'unknown', 'Document production backup policy here.', 'Check web server, app process, and DNS.', 'Safe demo URL.');
+    insertService.run(1, 'Homelab Ledger', 'web', `http://localhost:${demoPort}/health`, demoPort, 'normal', 'unknown', 'SQLite file under data/.', 'sqlite backup script', 'Backup before deploys.', 'Restore DB backup, git checkout known-good commit, restart service.', 'Restart the API service and inspect logs.', 'This app.');
+    insertService.run(3, 'Example Public Site', 'web', 'https://example.com/', 443, 'normal', 'unknown', 'Document production backup policy here.', 'provider snapshot/manual export', 'Snapshot before major updates.', 'Restore provider snapshot or redeploy last known-good build.', 'Check web server, app process, and DNS.', 'Safe demo URL.');
 
     insertCheck.run(1, 'http', `http://localhost:${demoPort}/health`, 300);
     insertCheck.run(2, 'http', 'https://example.com/', 300);

@@ -1,28 +1,64 @@
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import { db } from './db.js';
 
-type CheckRow = { id: number; service_id: number; target: string; service_name: string };
+type CheckKind = 'http' | 'tcp' | 'smtp';
+type CheckRow = { id: number; service_id: number; kind: CheckKind; target: string; service_name: string };
 type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
+type ParsedSocketTarget = { host: string; port: number };
+
+function socketTargetForService(service: { url?: string | null; port?: number | null; host_ip?: string | null; hostname?: string | null }) {
+  if (!service.port) return null;
+  if (service.url) {
+    try {
+      return `${new URL(service.url).hostname}:${service.port}`;
+    } catch {
+      // Fall through to host fields.
+    }
+  }
+  const host = service.host_ip || service.hostname;
+  return host ? `${host}:${service.port}` : null;
+}
 
 export function syncUrlChecks() {
   const services = db.prepare(`
-    SELECT services.id, services.url
+    SELECT services.id, services.kind, services.url, services.port, hosts.ip_address AS host_ip, hosts.hostname
     FROM services
-    LEFT JOIN checks ON checks.service_id = services.id AND checks.kind = 'http'
-    WHERE services.url IS NOT NULL
-      AND services.url != ''
-      AND services.url LIKE 'http%'
-      AND checks.id IS NULL
-  `).all() as Array<{ id: number; url: string }>;
+    LEFT JOIN hosts ON hosts.id = services.host_id
+  `).all() as Array<{ id: number; kind: string; url?: string; port?: number; host_ip?: string; hostname?: string }>;
 
+  const existing = db.prepare('SELECT service_id, kind, target FROM checks').all() as Array<{ service_id: number; kind: string; target: string }>;
+  const existingKeys = new Set(existing.map(check => `${check.service_id}:${check.kind}:${check.target}`));
   const insertCheck = db.prepare(`
     INSERT INTO checks (service_id, kind, target, interval_seconds)
-    VALUES (?, 'http', ?, 300)
+    VALUES (?, ?, ?, 300)
   `);
 
-  for (const service of services) insertCheck.run(service.id, service.url);
-  return { created: services.length };
+  let created = 0;
+  for (const service of services) {
+    if (service.url && /^https?:\/\//i.test(service.url)) {
+      const key = `${service.id}:http:${service.url}`;
+      if (!existingKeys.has(key)) {
+        insertCheck.run(service.id, 'http', service.url);
+        existingKeys.add(key);
+        created += 1;
+      }
+    }
+
+    const socketTarget = socketTargetForService(service);
+    if (socketTarget) {
+      const kind = service.kind?.toLowerCase().includes('smtp') || [25, 465, 587].includes(Number(service.port)) ? 'smtp' : 'tcp';
+      const key = `${service.id}:${kind}:${socketTarget}`;
+      if (!existingKeys.has(key)) {
+        insertCheck.run(service.id, kind, socketTarget);
+        existingKeys.add(key);
+        created += 1;
+      }
+    }
+  }
+
+  return { created };
 }
 
 function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ statusCode: number; statusMessage: string; certExpires?: string }> {
@@ -73,6 +109,33 @@ async function checkHttpUrl(target: string): Promise<HttpCheckResult> {
   }
 }
 
+function parseSocketTarget(target: string): ParsedSocketTarget {
+  const trimmed = target.trim();
+  const url = trimmed.includes('://') ? new URL(trimmed) : null;
+  if (url) return { host: url.hostname, port: Number(url.port || (url.protocol === 'smtp:' ? 25 : '0')) };
+
+  const lastColon = trimmed.lastIndexOf(':');
+  if (lastColon <= 0) throw new Error('TCP target must look like host:port');
+  const host = trimmed.slice(0, lastColon).replace(/^\[/, '').replace(/\]$/, '');
+  const port = Number(trimmed.slice(lastColon + 1));
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error('TCP target must look like host:port');
+  return { host, port };
+}
+
+function checkSocket(target: string): Promise<{ message: string }> {
+  const parsed = parseSocketTarget(target);
+  return new Promise((resolve, reject) => {
+    const socket = net.createConnection(parsed);
+    socket.setTimeout(5000);
+    socket.once('connect', () => {
+      socket.end();
+      resolve({ message: `TCP ${parsed.host}:${parsed.port} reachable` });
+    });
+    socket.once('timeout', () => socket.destroy(new Error(`TCP ${parsed.host}:${parsed.port} timed out`)));
+    socket.once('error', reject);
+  });
+}
+
 function recordIncidentState(serviceId: number, serviceName: string, status: string, message: string) {
   const findOpenIncident = db.prepare("SELECT id FROM incidents WHERE service_id = ? AND status = 'open' LIMIT 1");
   const openIncident = db.prepare(`
@@ -97,26 +160,25 @@ function recordIncidentState(serviceId: number, serviceName: string, status: str
   }
 }
 
-export async function runHttpChecks() {
-  syncUrlChecks();
-
-  const insertResult = db.prepare(`
+function recordResult(check: CheckRow, status: string, message: string, latency: number) {
+  db.prepare(`
     INSERT INTO check_results (check_id, status, message, latency_ms)
     VALUES (?, ?, ?, ?)
-  `);
-  const updateService = db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-  const checks = db.prepare(`
-    SELECT checks.*, services.name AS service_name
-    FROM checks
-    JOIN services ON services.id = checks.service_id
-    WHERE checks.enabled = 1 AND checks.kind = 'http'
-  `).all() as CheckRow[];
+  `).run(check.id, status, message, latency);
+  return { checkId: check.id, serviceId: check.service_id, service: check.service_name, status, message, latencyMs: latency };
+}
 
-  const results = [];
+function worstStatus(statuses: string[]) {
+  if (statuses.includes('down')) return 'down';
+  if (statuses.includes('degraded')) return 'degraded';
+  if (statuses.includes('healthy')) return 'healthy';
+  return 'unknown';
+}
 
-  for (const check of checks) {
-    const started = Date.now();
-    try {
+async function runSingleCheck(check: CheckRow) {
+  const started = Date.now();
+  try {
+    if (check.kind === 'http') {
       const response = await checkHttpUrl(check.target);
       const latency = Date.now() - started;
       const reachable = response.statusCode >= 200 && response.statusCode < 400;
@@ -129,28 +191,57 @@ export async function runHttpChecks() {
           ? `TLS_INVALID: ${response.tlsError}${expiryNote}`
           : `TLS_VALID${expiryNote}`;
       const message = `HTTP ${response.statusCode} ${response.statusMessage} · ${securityNote}`;
-      insertResult.run(check.id, status, message, latency);
-      updateService.run(status, check.service_id);
-      recordIncidentState(check.service_id, check.service_name, status, message);
-      results.push({ checkId: check.id, service: check.service_name, status, message, latencyMs: latency });
-    } catch (error) {
-      const latency = Date.now() - started;
-      const message = error instanceof Error ? error.message : 'Unknown check failure';
-      insertResult.run(check.id, 'down', message, latency);
-      updateService.run('down', check.service_id);
-      recordIncidentState(check.service_id, check.service_name, 'down', message);
-      results.push({ checkId: check.id, service: check.service_name, status: 'down', message, latencyMs: latency });
+      return recordResult(check, status, message, latency);
     }
+
+    const response = await checkSocket(check.target);
+    const latency = Date.now() - started;
+    const label = check.kind === 'smtp' ? 'SMTP' : 'TCP';
+    return recordResult(check, 'healthy', response.message.replace('TCP', label), latency);
+  } catch (error) {
+    const latency = Date.now() - started;
+    const message = error instanceof Error ? error.message : 'Unknown check failure';
+    return recordResult(check, 'down', message, latency);
+  }
+}
+
+export async function runChecks() {
+  syncUrlChecks();
+
+  const checks = db.prepare(`
+    SELECT checks.*, services.name AS service_name
+    FROM checks
+    JOIN services ON services.id = checks.service_id
+    WHERE checks.enabled = 1 AND checks.kind IN ('http', 'tcp', 'smtp')
+  `).all() as CheckRow[];
+
+  const results = [];
+  for (const check of checks) results.push(await runSingleCheck(check));
+
+  const byService = new Map<number, typeof results>();
+  for (const result of results) {
+    byService.set(result.serviceId, [...(byService.get(result.serviceId) ?? []), result]);
   }
 
-  return { ran: results.length, results };
+  const updateService = db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+  for (const [serviceId, serviceResults] of byService) {
+    const status = worstStatus(serviceResults.map(result => result.status));
+    const message = serviceResults.map(result => `${result.status}: ${result.message}`).join(' | ');
+    const serviceName = serviceResults[0]?.service ?? 'Unknown service';
+    updateService.run(status, serviceId);
+    recordIncidentState(serviceId, serviceName, status, message);
+  }
+
+  return { ran: results.length, results }; 
 }
+
+export const runHttpChecks = runChecks;
 
 export function startScheduledChecks(intervalMs = Number(process.env.CHECK_INTERVAL_MS ?? 300_000)) {
   if (process.env.DISABLE_SCHEDULER === 'true') return;
 
   setInterval(() => {
-    runHttpChecks().catch((error) => {
+    runChecks().catch((error) => {
       console.error('scheduled check run failed', error);
     });
   }, intervalMs).unref();
