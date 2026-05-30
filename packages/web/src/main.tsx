@@ -14,6 +14,7 @@ type DiscoveryCandidate = { id: number; ip_address: string; hostname?: string; o
 type Dependency = { id: number; service_id: number; depends_on_service_id: number; service_name: string; depends_on_service_name: string; notes: string };
 type RecoveryPoint = { id: number; service_id?: number; service_name?: string; label: string; kind: string; status: string; artifact_ref: string; notes: string; verified_at: string; review_after_days: number; age_days?: number; review_due_at?: string; freshness_status?: string; created_at: string };
 type BlastRadius = { service_id: number; service_name: string; service_status: string; affected_count: number; affected_services?: string };
+type DiscoveryScanResult = { scanned: string; found: number; candidates: DiscoveryCandidate[] };
 type ImportPreviewItem = { rowNumber: number; type: 'device' | 'service'; name: string; action: 'create' | 'update' | 'skip'; warnings: string[] };
 type ImportPreview = { rows: number; devices: number; services: number; creates: number; updates: number; skips: number; warnings: string[]; items: ImportPreviewItem[] };
 
@@ -25,6 +26,14 @@ const emptyScan = { cidr: '192.168.1.0/24', ports: '22,53,80,443,445,587,8006,80
 const emptyDependency = { service_id: '', depends_on_service_id: '', notes: '' };
 const emptyRecoveryPoint = { service_id: '', label: '', kind: 'snapshot', status: 'available', artifact_ref: '', verified_at: new Date().toISOString().slice(0, 10), review_after_days: '30', notes: '' };
 const importHint = 'Download the template, fill rows, paste CSV here, then import. Devices are upserted by device_name. Services are upserted by service_name and link via service_device_name.';
+
+function scanSizeHint(cidr: string, ports: string) {
+  const prefix = Number(cidr.split('/')[1]);
+  const ipCount = Number.isFinite(prefix) ? Math.max(1, 2 ** (32 - prefix)) : null;
+  const portCount = ports.split(',').map(port => port.trim()).filter(Boolean).length;
+  if (!ipCount || !portCount) return 'Scanning private LAN range, this can take a minute.';
+  return `Scanning up to ${ipCount} IPs across ${portCount} port${portCount === 1 ? '' : 's'}. /24 scans may take a couple minutes.`;
+}
 
 function statusClass(status: string) {
   if (status === 'healthy' || status === 'available') return 'status healthy';
@@ -108,6 +117,9 @@ function App() {
   const [importCsv, setImportCsv] = useState('');
   const [importResult, setImportResult] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [scanResult, setScanResult] = useState<string | null>(null);
+  const [scanStartedAt, setScanStartedAt] = useState<number | null>(null);
+  const [scanElapsed, setScanElapsed] = useState(0);
   const [editingCheckId, setEditingCheckId] = useState<number | null>(null);
   const [editingHostId, setEditingHostId] = useState<number | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
@@ -121,6 +133,13 @@ function App() {
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
   const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'import' | 'incidents' | 'admin'>('dashboard');
+
+  useEffect(() => {
+    if (!scanStartedAt) return;
+    setScanElapsed(Math.floor((Date.now() - scanStartedAt) / 1000));
+    const timer = window.setInterval(() => setScanElapsed(Math.floor((Date.now() - scanStartedAt) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [scanStartedAt]);
 
   async function load() {
     setError(null);
@@ -324,10 +343,14 @@ function App() {
   }
 
   async function runDiscoveryScan(event: FormEvent) {
-    event.preventDefault(); setBusy('scan'); setError(null);
-    try { await jsonFetch('/api/discovery/scan', { method: 'POST', body: JSON.stringify({ cidr: scanForm.cidr, ports: scanForm.ports }) }); await load(); }
+    event.preventDefault(); setBusy('scan'); setError(null); setScanResult(null); setScanElapsed(0); setScanStartedAt(Date.now());
+    try {
+      const result = await jsonFetch<DiscoveryScanResult>('/api/discovery/scan', { method: 'POST', body: JSON.stringify({ cidr: scanForm.cidr, ports: scanForm.ports }) });
+      setScanResult(`Scan finished for ${result.scanned}: ${result.found} candidate${result.found === 1 ? '' : 's'} found. Review the Candidates list below before importing.`);
+      await load();
+    }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to run discovery scan'); }
-    finally { setBusy(null); }
+    finally { setBusy(null); setScanStartedAt(null); }
   }
 
   async function saveCandidate(event: FormEvent) {
@@ -449,7 +472,7 @@ function App() {
 
 
     {activeView === 'discovery' && <section className="gridTwo">
-      <form className="panel form" onSubmit={runDiscoveryScan}><h2>Guarded LAN Scan</h2><input placeholder="CIDR, private /24-/32 only" value={scanForm.cidr} onChange={e => setScanForm({ ...scanForm, cidr: e.target.value })} required /><input placeholder="Ports, comma-separated" value={scanForm.ports} onChange={e => setScanForm({ ...scanForm, ports: e.target.value })} required /><p className="muted">Creates candidates only. Private IPv4 ranges only. No auto-import.</p><button disabled={busy === 'scan'}>{busy === 'scan' ? 'Scanning...' : 'Scan into candidates'}</button></form>
+      <form className="panel form" onSubmit={runDiscoveryScan}><h2>Guarded LAN Scan</h2><input placeholder="CIDR, private /24-/32 only" value={scanForm.cidr} onChange={e => setScanForm({ ...scanForm, cidr: e.target.value })} required /><input placeholder="Ports, comma-separated" value={scanForm.ports} onChange={e => setScanForm({ ...scanForm, ports: e.target.value })} required /><p className="muted">Creates candidates only. Private IPv4 ranges only. No auto-import.</p>{busy === 'scan' && <p className="checkMessage">{scanSizeHint(scanForm.cidr, scanForm.ports)} Elapsed: {scanElapsed}s. Still working, not frozen.</p>}{scanResult && <p className="checkMessage">{scanResult}</p>}<button disabled={busy === 'scan'}>{busy === 'scan' ? `Scanning ${scanElapsed}s...` : 'Scan into candidates'}</button></form>
       <form className="panel form" onSubmit={saveCandidate}><h2>Add Discovery Candidate</h2><input placeholder="IP address" value={candidateForm.ip_address} onChange={e => setCandidateForm({ ...candidateForm, ip_address: e.target.value })} required /><input placeholder="Hostname" value={candidateForm.hostname} onChange={e => setCandidateForm({ ...candidateForm, hostname: e.target.value })} /><div className="row"><input placeholder="Guessed kind, e.g. switch, access-point, nas" value={candidateForm.guessed_kind} onChange={e => setCandidateForm({ ...candidateForm, guessed_kind: e.target.value })} /><input placeholder="Open ports JSON, e.g. [22,80,443]" value={candidateForm.open_ports} onChange={e => setCandidateForm({ ...candidateForm, open_ports: e.target.value })} /></div><textarea placeholder="Notes" value={candidateForm.notes} onChange={e => setCandidateForm({ ...candidateForm, notes: e.target.value })} /><button disabled={busy === 'save-candidate'}>{busy === 'save-candidate' ? 'Saving...' : 'Add candidate'}</button></form>
       <section className="panel"><div className="panelHeader"><h2>Discovery Safety</h2><span>{candidates.filter(candidate => candidate.status === 'new').length} new</span></div><p className="muted">Discovery is review-first. Candidates are not devices until you import them. This keeps scans from polluting inventory with random ghosts and printer goblins.</p><p className="muted">Next step is active CIDR scanning into this queue, LAN-only by default.</p></section>
     </section>}
