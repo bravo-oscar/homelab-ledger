@@ -19,10 +19,18 @@ button.danger { background: #ff6868; color: #210707; box-shadow: 0 12px 35px rgb
 .activeTab { background: #79ffa8; }
 .tabs .secondary { background: rgba(141,200,255,.16); color: #dbeafe; box-shadow: none; }
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+.clickable { text-align: left; transition: transform .15s ease, border-color .15s ease, background .15s ease; }
+.clickable:hover, .clickableCard:hover { transform: translateY(-1px); border-color: rgba(121,255,168,.38); background: rgba(12, 22, 42, .84); }
+.clickable em, .metric em, .riskItem em { color: #8dc8ff; font-style: normal; font-size: .82rem; font-weight: 800; }
+.clickableCard { cursor: pointer; transition: transform .15s ease, border-color .15s ease, background .15s ease; }
+.selectedCard { border-color: rgba(121,255,168,.58); box-shadow: 0 0 0 1px rgba(121,255,168,.12) inset; }
+.focusPanel { border-color: rgba(141,200,255,.28); }
+.focusActions { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.secondaryLink { background: #8dc8ff; box-shadow: 0 12px 35px rgba(141, 200, 255, 0.14); }
 .gridTwo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
-.toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 12px; }
+.toolbar { display: grid; grid-template-columns: minmax(0, 1fr) 170px 170px auto; gap: 12px; }
 .riskList { display: grid; gap: 10px; }
-.riskItem { display: flex; gap: 10px; align-items: center; border: 1px solid rgba(255,255,255,.08); background: rgba(3,8,20,.42); border-radius: 16px; padding: 12px; }
+.riskItem { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; border: 1px solid rgba(255,255,255,.08); background: rgba(3,8,20,.42); border-radius: 16px; padding: 12px; color: #e8ecf8; box-shadow: none; }
 .incidentFilters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
 .ticketList { display: grid; gap: 14px; }
 .ticket { border: 1px solid rgba(255,255,255,.1); background: rgba(3,8,20,.52); border-radius: 18px; padding: 16px; }
@@ -33,7 +41,7 @@ button.danger { background: #ff6868; color: #210707; box-shadow: 0 12px 35px rgb
 .ticket p { color: #e8ecf8; }
 .ticketActions { margin-top: 12px; }
 .metric, .panel, .service, .error, .mini { border: 1px solid rgba(255,255,255,0.1); background: rgba(9, 14, 30, 0.72); backdrop-filter: blur(14px); border-radius: 22px; }
-.metric { padding: 18px; }
+.metric { padding: 18px; border: 1px solid rgba(255,255,255,0.1); background: rgba(9, 14, 30, 0.72); color: #e8ecf8; box-shadow: none; }
 .metric span { color: #9fb4d8; display: block; margin-bottom: 8px; }
 .metric strong { font-size: 2rem; }
 .panel { padding: 18px; margin-bottom: 20px; }
@@ -74,7 +82,7 @@ textarea { min-height: 78px; resize: vertical; }
 .checkMessage { margin: 8px 0 0; color: #b9c5dc; font-size: .88rem; }
 .badgeRow, .serviceChips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .serviceChips { margin: 8px 0 0; }
-.serviceChips .status { text-transform: none; }
+.serviceChips .status { text-transform: none; border: 0; box-shadow: none; cursor: pointer; margin: 0; }
 dl { margin: 14px 0 0; display: grid; gap: 10px; }
 dt { color: #9fb4d8; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; }
 dd { margin: 3px 0 0; color: #e8ecf8; }

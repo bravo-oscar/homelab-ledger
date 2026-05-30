@@ -83,7 +83,10 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [criticalityFilter, setCriticalityFilter] = useState('all');
   const [incidentFilter, setIncidentFilter] = useState('open');
+  const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
+  const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
   const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'incidents' | 'admin'>('dashboard');
 
   async function load() {
@@ -186,29 +189,69 @@ function App() {
 
   async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
 
+  function showServices(nextStatus = 'all', nextCriticality = 'all') {
+    setActiveView('inventory');
+    setStatusFilter(nextStatus);
+    setCriticalityFilter(nextCriticality);
+    setSelectedHostId(null);
+    setSelectedServiceId(null);
+  }
+
+  function showHost(hostId: number | null) {
+    setActiveView('inventory');
+    setSelectedHostId(hostId);
+    setSelectedServiceId(null);
+    setStatusFilter('all');
+    setCriticalityFilter('all');
+  }
+
+  function showService(serviceId: number) {
+    const service = services.find(item => item.id === serviceId);
+    setActiveView('inventory');
+    setSelectedServiceId(serviceId);
+    setSelectedHostId(service?.host_id ?? null);
+    setStatusFilter('all');
+    setCriticalityFilter('all');
+  }
+
+  function openIncidents(nextFilter = 'open') {
+    setActiveView('incidents');
+    setIncidentFilter(nextFilter);
+  }
+
+  function openAdminForService(service?: Service) {
+    setActiveView('admin');
+    if (service) editService(service);
+  }
+
   useEffect(() => { void load(); }, []);
 
   const visibleServices = services.filter(service => {
     const haystack = [service.name, service.host_name, service.kind, service.url, service.notes, service.backup_policy, service.runbook].join(' ').toLowerCase();
     const matchesSearch = haystack.includes(search.toLowerCase());
     const matchesStatus = statusFilter === 'all' || service.status === statusFilter;
-    return matchesSearch && matchesStatus;
+    const matchesCriticality = criticalityFilter === 'all' || service.criticality === criticalityFilter || (criticalityFilter === 'high-critical' && ['high', 'critical'].includes(service.criticality));
+    const matchesHost = selectedHostId === null || service.host_id === selectedHostId;
+    return matchesSearch && matchesStatus && matchesCriticality && matchesHost;
   });
   const visibleHosts = hosts.filter(host => {
     const linked = services.filter(service => service.host_id === host.id);
     const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, ...linked.map(service => service.name)].join(' ').toLowerCase();
-    return haystack.includes(search.toLowerCase());
+    const matchesSelected = selectedHostId === null || host.id === selectedHostId;
+    return matchesSelected && haystack.includes(search.toLowerCase());
   });
+  const selectedHost = selectedHostId ? hosts.find(host => host.id === selectedHostId) : null;
+  const selectedService = selectedServiceId ? services.find(service => service.id === selectedServiceId) : null;
 
   const visibleIncidents = incidents.filter(incident => incidentFilter === 'all' || incident.status === incidentFilter);
 
   const riskItems = [
-    ...services.filter(service => service.status === 'down').map(service => ({ level: 'down', text: `${service.name} is down` })),
-    ...services.filter(service => service.status === 'degraded').map(service => ({ level: 'degraded', text: `${service.name} is degraded` })),
-    ...services.filter(service => service.url?.startsWith('http://')).map(service => ({ level: 'down', text: `${service.name} uses insecure HTTP` })),
-    ...services.filter(service => service.last_check_message?.includes('TLS_INVALID')).map(service => ({ level: 'degraded', text: `${service.name} has a certificate issue` })),
-    ...services.filter(service => !service.backup_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing backup notes` })),
-    ...services.filter(service => !service.runbook?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing a runbook` }))
+    ...services.filter(service => service.status === 'down').map(service => ({ level: 'down', text: `${service.name} is down`, serviceId: service.id, action: 'Open service' })),
+    ...services.filter(service => service.status === 'degraded').map(service => ({ level: 'degraded', text: `${service.name} is degraded`, serviceId: service.id, action: 'Open service' })),
+    ...services.filter(service => service.url?.startsWith('http://')).map(service => ({ level: 'down', text: `${service.name} uses insecure HTTP`, serviceId: service.id, action: 'Review service' })),
+    ...services.filter(service => service.last_check_message?.includes('TLS_INVALID')).map(service => ({ level: 'degraded', text: `${service.name} has a certificate issue`, serviceId: service.id, action: 'Review cert' })),
+    ...services.filter(service => !service.backup_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing backup notes`, serviceId: service.id, action: 'Add backup notes' })),
+    ...services.filter(service => !service.runbook?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing a runbook`, serviceId: service.id, action: 'Add runbook' }))
   ].slice(0, 10);
 
   return <main>
@@ -216,24 +259,26 @@ function App() {
     {error && <section className="error">{error}</section>}
     <nav className="tabs"><button className={activeView === 'dashboard' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('dashboard')}>Dashboard</button><button className={activeView === 'inventory' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('inventory')}>Inventory</button><button className={activeView === 'incidents' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('incidents')}>Incidents</button><button className={activeView === 'admin' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('admin')}>Admin</button></nav>
 
-    <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} /><Metric label="Services" value={summary?.services.count ?? '...'} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} /></section>
+    <section className="cards"><Metric label="Hosts" value={summary?.hosts.count ?? '...'} hint="Open inventory" onClick={() => showHost(null)} /><Metric label="Services" value={summary?.services.count ?? '...'} hint="Open services" onClick={() => showServices('all')} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} hint="Open critical/high" onClick={() => showServices('all', 'high-critical')} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} hint="Open tickets" onClick={() => openIncidents('open')} /></section>
 
-    {activeView === 'inventory' && <section className="panel toolbar"><input placeholder="Search hosts, services, notes..." value={search} onChange={e => setSearch(e.target.value)} /><select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="all">All statuses</option><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="down">Down</option><option value="unknown">Unknown</option></select></section>}
+    {activeView === 'inventory' && <section className="panel toolbar"><input placeholder="Search hosts, services, notes..." value={search} onChange={e => setSearch(e.target.value)} /><select value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="all">All statuses</option><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="down">Down</option><option value="unknown">Unknown</option></select><select value={criticalityFilter} onChange={e => setCriticalityFilter(e.target.value)}><option value="all">All criticalities</option><option value="critical">Critical</option><option value="high">High</option><option value="high-critical">High + critical</option><option value="normal">Normal</option><option value="low">Low</option></select>{(selectedHostId || selectedServiceId || criticalityFilter !== 'all') && <button className="secondary" onClick={() => { setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }}>Clear focus</button>}</section>}
 
-    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <article key={`${item.text}-${index}`} className="riskItem"><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong></article>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
+    {activeView === 'inventory' && (selectedHost || selectedService) && <section className="panel focusPanel"><div className="panelHeader"><h2>{selectedService ? selectedService.name : selectedHost?.name}</h2><span>Focused view</span></div>{selectedHost && <p className="muted">{selectedHost.kind} · {selectedHost.hostname || selectedHost.ip_address || 'no address'} · {selectedHost.criticality}</p>}{selectedService && <div className="focusActions"><button onClick={() => void loadHistory(selectedService.id)}>Load check history</button><button className="secondary" onClick={() => openAdminForService(selectedService)}>Edit service</button>{selectedService.url && <a className="buttonLink secondaryLink" href={selectedService.url} target="_blank" rel="noreferrer">Open URL</a>}</div>}{selectedService?.last_check_message && <p className="checkMessage">{selectedService.last_check_message}</p>}{selectedService && histories[selectedService.id]?.length ? <ol className="historyList">{histories[selectedService.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : selectedService ? <p className="muted">Click Load check history for recent probe details.</p> : null}</section>}
+
+    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => showService(item.serviceId)}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
 
     {activeView === 'admin' && <section className="gridTwo">
       <form className="panel form" onSubmit={saveHost}><h2>{editingHostId ? 'Edit Host' : 'Add Host'}</h2><input placeholder="Name" value={hostForm.name} onChange={e => setHostForm({ ...hostForm, name: e.target.value })} required /><input placeholder="Hostname" value={hostForm.hostname} onChange={e => setHostForm({ ...hostForm, hostname: e.target.value })} /><input placeholder="IP address" value={hostForm.ip_address} onChange={e => setHostForm({ ...hostForm, ip_address: e.target.value })} /><div className="row"><input placeholder="Kind" value={hostForm.kind} onChange={e => setHostForm({ ...hostForm, kind: e.target.value })} /><select value={hostForm.criticality} onChange={e => setHostForm({ ...hostForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><textarea placeholder="Notes" value={hostForm.notes} onChange={e => setHostForm({ ...hostForm, notes: e.target.value })} /><div className="formActions"><button disabled={busy === 'add-host'}>{busy === 'add-host' ? 'Saving...' : editingHostId ? 'Save host' : 'Add host'}</button>{editingHostId && <button type="button" className="secondary" onClick={cancelHostEdit}>Cancel</button>}</div></form>
       <form className="panel form" onSubmit={saveService}><h2>{editingServiceId ? 'Edit Service' : 'Add Service'}</h2><input placeholder="Name" value={serviceForm.name} onChange={e => setServiceForm({ ...serviceForm, name: e.target.value })} required /><select value={serviceForm.host_id} onChange={e => setServiceForm({ ...serviceForm, host_id: e.target.value })}><option value="">No host</option>{hosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}</select><div className="row"><input placeholder="Kind" value={serviceForm.kind} onChange={e => setServiceForm({ ...serviceForm, kind: e.target.value })} /><select value={serviceForm.criticality} onChange={e => setServiceForm({ ...serviceForm, criticality: e.target.value })}><option>normal</option><option>high</option><option>critical</option><option>low</option></select></div><input placeholder="Health URL" value={serviceForm.url} onChange={e => setServiceForm({ ...serviceForm, url: e.target.value })} /><input placeholder="Port" value={serviceForm.port} onChange={e => setServiceForm({ ...serviceForm, port: e.target.value })} /><textarea placeholder="Backup policy" value={serviceForm.backup_policy} onChange={e => setServiceForm({ ...serviceForm, backup_policy: e.target.value })} /><textarea placeholder="Runbook" value={serviceForm.runbook} onChange={e => setServiceForm({ ...serviceForm, runbook: e.target.value })} /><div className="formActions"><button disabled={busy === 'add-service'}>{busy === 'add-service' ? 'Saving...' : editingServiceId ? 'Save service' : 'Add service'}</button>{editingServiceId && <button type="button" className="secondary" onClick={cancelServiceEdit}>Cancel</button>}</div></form>
     </section>}
 
-    {activeView === 'inventory' && <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{visibleHosts.length}/{hosts.length} shown</span></div><div className="hostList">{visibleHosts.map(host => { const health = hostHealth(host, services); const linkedServices = services.filter(service => service.host_id === host.id); return <article className="mini hostCard" key={host.id}><div><div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span><span>{health.label}</span>{linkedServices.length > 0 && <div className="serviceChips">{linkedServices.map(service => <span key={service.id} className={statusClass(service.status)}>{service.name}</span>)}</div>}{host.notes && <p>{host.notes}</p>}</div><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editHost(host)}>Edit host</button><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete host</button></div></details></article>; })}</div></section>}
+    {activeView === 'inventory' && <section className="panel"><div className="panelHeader"><h2>Hosts</h2><span>{visibleHosts.length}/{hosts.length} shown</span></div><div className="hostList">{visibleHosts.map(host => { const health = hostHealth(host, services); const linkedServices = services.filter(service => service.host_id === host.id); return <article className={`mini hostCard clickableCard ${selectedHostId === host.id ? 'selectedCard' : ''}`} key={host.id} onClick={() => showHost(host.id)}><div><div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div><span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span><span>{health.label}</span>{linkedServices.length > 0 && <div className="serviceChips">{linkedServices.map(service => <button key={service.id} className={statusClass(service.status)} onClick={(event) => { event.stopPropagation(); showService(service.id); }}>{service.name}</button>)}</div>}{host.notes && <p>{host.notes}</p>}</div><details className="dangerZone" onClick={event => event.stopPropagation()}><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editHost(host)}>Edit host</button><button className="danger small" disabled={busy === `host-${host.id}`} onClick={() => void deleteHost(host.id)}>Delete host</button></div></details></article>; })}</div></section>}
 
-    {activeView === 'inventory' && <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{visibleServices.length}/{services.length} shown</span></div><div className="serviceGrid">{visibleServices.map(service => { const badge = transportBadge(service); const certBadge = certExpiryBadge(service); const docs = docsBadge(service); return <article className="service" key={service.id}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div><div className="badgeRow">{badge && <span className={badge.className}>{badge.label}</span>}{certBadge && <span className={certBadge.className}>{certBadge.label}</span>}<span className={docs.className}>{docs.label}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="historyZone"><summary>Check history</summary><button className="secondary small" disabled={busy === `history-${service.id}`} onClick={() => void loadHistory(service.id)}>{busy === `history-${service.id}` ? 'Loading...' : 'Load latest'}</button>{histories[service.id]?.length ? <ol className="historyList">{histories[service.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : <p className="muted">No history loaded.</p>}</details><details className="dangerZone"><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>}
+    {activeView === 'inventory' && <section className="panel"><div className="panelHeader"><h2>Services</h2><span>{visibleServices.length}/{services.length} shown</span></div><div className="serviceGrid">{visibleServices.map(service => { const badge = transportBadge(service); const certBadge = certExpiryBadge(service); const docs = docsBadge(service); return <article className={`service clickableCard ${selectedServiceId === service.id ? 'selectedCard' : ''}`} key={service.id} onClick={() => showService(service.id)}><div className="serviceTop"><div><h3>{service.name}</h3><p>{service.host_name ?? 'No host'} · {service.kind}</p></div><span className={statusClass(service.status)}>{service.status}</span></div><div className="badgeRow">{badge && <span className={badge.className}>{badge.label}</span>}{certBadge && <span className={certBadge.className}>{certBadge.label}</span>}<span className={docs.className}>{docs.label}</span></div>{service.url && <a href={service.url} target="_blank" rel="noreferrer">{service.url}</a>}{service.last_check_message && <p className="checkMessage">{service.last_check_message}</p>}<dl><div><dt>Criticality</dt><dd>{service.criticality}</dd></div><div><dt>Backup</dt><dd>{service.backup_policy || 'Not documented yet'}</dd></div><div><dt>Runbook</dt><dd>{service.runbook || 'Not documented yet'}</dd></div></dl><details className="historyZone" onClick={event => event.stopPropagation()}><summary>Check history</summary><button className="secondary small" disabled={busy === `history-${service.id}`} onClick={() => void loadHistory(service.id)}>{busy === `history-${service.id}` ? 'Loading...' : 'Load latest'}</button>{histories[service.id]?.length ? <ol className="historyList">{histories[service.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : <p className="muted">No history loaded.</p>}</details><details className="dangerZone" onClick={event => event.stopPropagation()}><summary>Manage</summary><div className="manageActions"><button className="secondary small" onClick={() => editService(service)}>Edit service</button><button className="danger small" disabled={busy === `service-${service.id}`} onClick={() => void deleteService(service.id)}>Delete service</button></div></details></article>; })}</div></section>}
 
     {activeView === 'incidents' && <section className="panel"><div className="panelHeader"><h2>Incident Tickets</h2><span>{incidents.filter(i => i.status === 'open').length} open</span></div><div className="incidentFilters"><button className={incidentFilter === 'open' ? 'activeTab small' : 'secondary small'} onClick={() => setIncidentFilter('open')}>Open</button><button className={incidentFilter === 'resolved' ? 'activeTab small' : 'secondary small'} onClick={() => setIncidentFilter('resolved')}>Resolved</button><button className={incidentFilter === 'all' ? 'activeTab small' : 'secondary small'} onClick={() => setIncidentFilter('all')}>All</button></div><div className="ticketList">{visibleIncidents.map(incident => <article className="ticket" key={incident.id}><div className="ticketTop"><div><span className="ticketId">HL-{String(incident.id).padStart(4, '0')}</span><h3>{incident.title}</h3></div><span className={statusClass(incident.status)}>{incident.status}</span></div><div className="ticketMeta"><span>{incident.service_name ?? 'Unknown service'}</span><span>{incident.severity}</span><span>Opened {incident.opened_at}</span>{incident.resolved_at && <span>Resolved {incident.resolved_at}</span>}</div>{incident.notes && <p>{incident.notes}</p>}<div className="ticketActions">{incident.status === 'open' && <button className="small" onClick={() => void resolveIncident(incident.id)}>Resolve ticket</button>}</div></article>)}{visibleIncidents.length === 0 && <p className="muted">No incidents in this view.</p>}</div></section>}
   </main>;
 }
 
-function Metric({ label, value }: { label: string; value: string | number }) { return <article className="metric"><span>{label}</span><strong>{value}</strong></article>; }
+function Metric({ label, value, hint, onClick }: { label: string; value: string | number; hint?: string; onClick?: () => void }) { return <button className="metric clickable" onClick={onClick}><span>{label}</span><strong>{value}</strong>{hint && <em>{hint}</em>}</button>; }
 createRoot(document.getElementById('root')!).render(<App />);
