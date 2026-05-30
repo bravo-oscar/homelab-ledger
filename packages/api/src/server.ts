@@ -6,6 +6,7 @@ import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { db, migrate, seed } from './db.js';
 import { runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
+import { scanCidr } from './discoveryScanner.js';
 
 migrate();
 seed();
@@ -30,6 +31,11 @@ type CheckInput = {
   target?: string;
   interval_seconds?: number;
   enabled?: boolean | number;
+};
+
+type DiscoveryScanInput = {
+  cidr?: string;
+  ports?: number[] | string;
 };
 
 type DiscoveryCandidateInput = {
@@ -371,6 +377,27 @@ app.delete<{ Params: { id: string } }>('/api/checks/:id', async (request) => {
   return { ok: true };
 });
 
+
+
+app.post<{ Body: DiscoveryScanInput }>('/api/discovery/scan', async (request) => {
+  const cidr = requiredString(request.body.cidr, 'cidr');
+  const ports = Array.isArray(request.body.ports)
+    ? request.body.ports
+    : String(request.body.ports || '22,53,80,443,445,587,8006,8080,8443').split(',').map(port => Number(port.trim()));
+  const candidates = await scanCidr(cidr, ports);
+  const upsert = db.prepare(`
+    INSERT INTO discovery_candidates (ip_address, open_ports, guessed_kind, notes)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(ip_address) DO UPDATE SET
+      open_ports = excluded.open_ports,
+      guessed_kind = excluded.guessed_kind,
+      notes = excluded.notes,
+      last_seen_at = CURRENT_TIMESTAMP,
+      status = CASE discovery_candidates.status WHEN 'ignored' THEN 'ignored' WHEN 'imported' THEN 'imported' ELSE 'new' END
+  `);
+  for (const candidate of candidates) upsert.run(candidate.ip_address, candidate.open_ports, candidate.guessed_kind, candidate.notes);
+  return { scanned: cidr, found: candidates.length, candidates };
+});
 
 app.get('/api/discovery/candidates', async () => {
   return db.prepare(`

@@ -16,6 +16,7 @@ const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environ
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', notes: '' };
 const emptyCheck = { service_id: '', kind: 'http', target: '', interval_seconds: '300', enabled: true };
 const emptyCandidate = { ip_address: '', hostname: '', open_ports: '[]', guessed_kind: 'unknown', notes: '' };
+const emptyScan = { cidr: '192.168.1.0/24', ports: '22,53,80,443,445,587,8006,8080,8443' };
 
 function statusClass(status: string) {
   if (status === 'healthy') return 'status healthy';
@@ -86,6 +87,7 @@ function App() {
   const [serviceForm, setServiceForm] = useState(emptyService);
   const [checkForm, setCheckForm] = useState(emptyCheck);
   const [candidateForm, setCandidateForm] = useState(emptyCandidate);
+  const [scanForm, setScanForm] = useState(emptyScan);
   const [editingCheckId, setEditingCheckId] = useState<number | null>(null);
   const [editingHostId, setEditingHostId] = useState<number | null>(null);
   const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
@@ -238,6 +240,14 @@ function App() {
   }
 
 
+
+  async function runDiscoveryScan(event: FormEvent) {
+    event.preventDefault(); setBusy('scan'); setError(null);
+    try { await jsonFetch('/api/discovery/scan', { method: 'POST', body: JSON.stringify({ cidr: scanForm.cidr, ports: scanForm.ports }) }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to run discovery scan'); }
+    finally { setBusy(null); }
+  }
+
   async function saveCandidate(event: FormEvent) {
     event.preventDefault(); setBusy('save-candidate'); setError(null);
     try { await jsonFetch('/api/discovery/candidates', { method: 'POST', body: JSON.stringify(candidateForm) }); setCandidateForm(emptyCandidate); await load(); }
@@ -351,6 +361,7 @@ function App() {
 
 
     {activeView === 'discovery' && <section className="gridTwo">
+      <form className="panel form" onSubmit={runDiscoveryScan}><h2>Guarded LAN Scan</h2><input placeholder="CIDR, private /24-/32 only" value={scanForm.cidr} onChange={e => setScanForm({ ...scanForm, cidr: e.target.value })} required /><input placeholder="Ports, comma-separated" value={scanForm.ports} onChange={e => setScanForm({ ...scanForm, ports: e.target.value })} required /><p className="muted">Creates candidates only. Private IPv4 ranges only. No auto-import.</p><button disabled={busy === 'scan'}>{busy === 'scan' ? 'Scanning...' : 'Scan into candidates'}</button></form>
       <form className="panel form" onSubmit={saveCandidate}><h2>Add Discovery Candidate</h2><input placeholder="IP address" value={candidateForm.ip_address} onChange={e => setCandidateForm({ ...candidateForm, ip_address: e.target.value })} required /><input placeholder="Hostname" value={candidateForm.hostname} onChange={e => setCandidateForm({ ...candidateForm, hostname: e.target.value })} /><div className="row"><input placeholder="Guessed kind, e.g. switch, access-point, nas" value={candidateForm.guessed_kind} onChange={e => setCandidateForm({ ...candidateForm, guessed_kind: e.target.value })} /><input placeholder="Open ports JSON, e.g. [22,80,443]" value={candidateForm.open_ports} onChange={e => setCandidateForm({ ...candidateForm, open_ports: e.target.value })} /></div><textarea placeholder="Notes" value={candidateForm.notes} onChange={e => setCandidateForm({ ...candidateForm, notes: e.target.value })} /><button disabled={busy === 'save-candidate'}>{busy === 'save-candidate' ? 'Saving...' : 'Add candidate'}</button></form>
       <section className="panel"><div className="panelHeader"><h2>Discovery Safety</h2><span>{candidates.filter(candidate => candidate.status === 'new').length} new</span></div><p className="muted">Discovery is review-first. Candidates are not devices until you import them. This keeps scans from polluting inventory with random ghosts and printer goblins.</p><p className="muted">Next step is active CIDR scanning into this queue, LAN-only by default.</p></section>
     </section>}

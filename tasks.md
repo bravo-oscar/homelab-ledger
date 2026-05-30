@@ -1,15 +1,14 @@
-# Project: Homelab Ledger discovery candidates
-Goal: Add safe network discovery candidate storage and UI review actions without auto-importing unknown devices.
+# Project: Homelab Ledger guarded LAN discovery scan
+Goal: Add a private-network-only CIDR scanner that stores open-port findings as review candidates, never direct inventory imports.
 
 ## Progress
-- [ ] Step 1: Add discovery candidate schema/API -> Status: Done
-- [ ] Step 2: Add Discovery UI -> Status: Done
-- [ ] Step 3: Add candidate review actions -> Status: Done
-- [ ] Step 4: Verify, commit, push, watch CI -> Status: Done
+- [ ] Step 1: Add guarded CIDR scanner -> Status: Done
+- [ ] Step 2: Wire scan API/UI -> Status: Done
+- [ ] Step 3: Verify, commit, push, watch CI -> Status: Done
 
 ## State/Context
 - Project path: /home/claudio/.openclaw/workspace/projects/homelab-ledger
-- Safety: Discovery candidates are manually entered/reviewed for now. No active LAN scanning yet.
+- Safety: Only RFC1918/private IPv4 ranges, max /24-ish host count, candidates only.
 - Blockers: None
-- QA: npm run check passed, npm run build passed, local API verified candidate add/list/import, GitHub Actions CI passed for commit e180ca7.
-- Last Heartbeat Update: 2026-05-29 23:07 CDT
+- QA: npm run check passed, npm run build passed, local API verified private-range guardrails and /32 zero-result scan, GitHub Actions CI passed for commit 145305f.
+- Last Heartbeat Update: 2026-05-29 23:12 CDT
