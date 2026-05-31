@@ -171,8 +171,8 @@ function App() {
     try {
       const path = editingHostId ? `/api/hosts/${editingHostId}` : '/api/hosts';
       const method = editingHostId ? 'PUT' : 'POST';
-      await jsonFetch(path, { method, body: JSON.stringify({ ...hostForm, parent_host_id: hostForm.parent_host_id ? Number(hostForm.parent_host_id) : null }) });
-      setHostForm(emptyHost); setEditingHostId(null); await load();
+      const savedHost = await jsonFetch<Host>(path, { method, body: JSON.stringify({ ...hostForm, parent_host_id: hostForm.parent_host_id ? Number(hostForm.parent_host_id) : null }) });
+      setHostForm(emptyHost); setEditingHostId(null); await load(); showHost(savedHost.id);
     }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to save device'); }
     finally { setBusy(null); }
@@ -180,6 +180,7 @@ function App() {
 
   function editHost(host: Host) {
     setActiveView('admin');
+    cancelServiceEdit();
     setEditingHostId(host.id);
     setHostForm({
       name: host.name ?? '', hostname: host.hostname ?? '', ip_address: host.ip_address ?? '',
@@ -197,14 +198,15 @@ function App() {
       const body = { ...serviceForm, host_id: serviceForm.host_id ? Number(serviceForm.host_id) : null, port: serviceForm.port ? Number(serviceForm.port) : null };
       const path = editingServiceId ? `/api/services/${editingServiceId}` : '/api/services';
       const method = editingServiceId ? 'PUT' : 'POST';
-      await jsonFetch(path, { method, body: JSON.stringify(body) });
-      setServiceForm(emptyService); setEditingServiceId(null); await load();
+      const savedService = await jsonFetch<Service>(path, { method, body: JSON.stringify(body) });
+      setServiceForm(emptyService); setEditingServiceId(null); await load(); showService(savedService.id);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save service'); }
     finally { setBusy(null); }
   }
 
   function editService(service: Service) {
     setActiveView('admin');
+    cancelHostEdit();
     setEditingServiceId(service.id);
     setServiceForm({
       host_id: service.host_id ? String(service.host_id) : '', name: service.name ?? '',
@@ -323,6 +325,7 @@ function App() {
   }
 
   async function deleteRecoveryPoint(id: number) {
+    if (!confirm('Delete this recovery point?')) return;
     setBusy(`recovery-${id}`); setError(null);
     try { await jsonFetch(`/api/recovery-points/${id}`, { method: 'DELETE' }); await load(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete recovery point'); }
@@ -339,6 +342,7 @@ function App() {
   }
 
   async function deleteDependency(id: number) {
+    if (!confirm('Remove this dependency relationship?')) return;
     setBusy(`dependency-${id}`); setError(null);
     try { await jsonFetch(`/api/dependencies/${id}`, { method: 'DELETE' }); await load(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete dependency'); }
@@ -386,6 +390,7 @@ function App() {
 
   function addServiceForHost(host: Host, seedPort?: number) {
     setActiveView('admin');
+    cancelHostEdit();
     cancelServiceEdit();
     const isHttps = seedPort === 443;
     const isHttp = seedPort === 80 || seedPort === 443;
@@ -464,6 +469,7 @@ function App() {
   const selectedDependents = selectedService ? dependencies.filter(dep => dep.depends_on_service_id === selectedService.id) : [];
 
   const visibleIncidents = incidents.filter(incident => incidentFilter === 'all' || incident.status === incidentFilter);
+  const hostByIp = new Map(hosts.filter(host => host.ip_address).map(host => [host.ip_address, host]));
 
   const staleRecoveryPoints = recoveryPoints.filter(point => ['stale', 'failed'].includes(recoveryStatus(point)));
   const filtersActive = Boolean(search.trim()) || selectedHostId !== null || selectedServiceId !== null || statusFilter !== 'all' || criticalityFilter !== 'all';
@@ -472,7 +478,7 @@ function App() {
     ...services.filter(service => service.status === 'down').map(service => ({ level: 'down', text: `${service.name} is down`, serviceId: service.id, action: 'Open service' })),
     ...blastRadius.filter(item => ['down', 'degraded'].includes(item.service_status)).map(item => ({ level: item.service_status, text: `${item.service_name} impacts ${item.affected_count} dependent service${item.affected_count === 1 ? '' : 's'}`, serviceId: item.service_id, action: 'View blast radius' })),
     ...services.filter(service => service.status === 'degraded').map(service => ({ level: 'degraded', text: `${service.name} is degraded`, serviceId: service.id, action: 'Open service' })),
-    ...staleRecoveryPoints.map(point => ({ level: recoveryStatus(point) === 'failed' ? 'down' : 'degraded', text: `${point.service_name ?? 'Manual recovery'}: ${point.label} needs verification`, serviceId: point.service_id ?? 0, action: 'Open recovery' })),
+    ...staleRecoveryPoints.map(point => ({ level: recoveryStatus(point) === 'failed' ? 'down' : 'degraded', text: `${point.service_name ?? 'Manual recovery'}: ${point.label} needs verification`, serviceId: 0, action: 'Open recovery' })),
     ...services.filter(service => service.url?.startsWith('http://')).map(service => ({ level: 'down', text: `${service.name} uses insecure HTTP`, serviceId: service.id, action: 'Review service' })),
     ...services.filter(service => service.last_check_message?.includes('TLS_INVALID')).map(service => ({ level: 'degraded', text: `${service.name} has a certificate issue`, serviceId: service.id, action: 'Review cert' })),
     ...services.filter(service => !service.backup_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing backup notes`, serviceId: service.id, action: 'Add backup notes' })),
@@ -490,7 +496,7 @@ function App() {
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
     <aside className="sideNav" aria-label="Primary navigation">
       <div className="sideBrand"><div><strong>Ledger</strong><span>HomeOps</span></div><button className="navToggle" type="button" aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={() => setNavCollapsed(value => !value)}>{navCollapsed ? '›' : '‹'}</button></div>
-      {navGroups.map(group => <div className="navGroup" key={group.label}><span className="navGroupLabel">{group.label}</span>{group.items.map(item => <button key={item.view} className={activeView === item.view ? 'navItem activeNavItem' : 'navItem'} title={item.label} onClick={() => setActiveView(item.view)}><span className="navIcon">{item.icon}</span><span className="navText">{item.label}</span></button>)}</div>)}
+      {navGroups.map(group => <div className="navGroup" key={group.label}><span className="navGroupLabel">{group.label}</span>{group.items.map(item => <button key={item.view} className={activeView === item.view ? 'navItem activeNavItem' : 'navItem'} title={item.label} onClick={() => item.view === 'inventory' ? showHost(null) : setActiveView(item.view)}><span className="navIcon">{item.icon}</span><span className="navText">{item.label}</span></button>)}</div>)}
     </aside>
     <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button><a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
@@ -501,7 +507,7 @@ function App() {
 
     {activeView === 'inventory' && (selectedHost || selectedService) && <section className="panel focusPanel"><div className="panelHeader"><h2>{selectedService ? selectedService.name : selectedHost?.name}</h2><span>Focused view</span></div>{selectedHost && <p className="muted">{selectedHost.kind} · {selectedHost.hostname || selectedHost.ip_address || 'no address'} · {selectedHost.criticality}{selectedHost.parent_host_name ? ` · runs on ${selectedHost.parent_host_name}` : ''}</p>}{selectedService && <div className="focusActions"><button onClick={() => void loadHistory(selectedService.id)}>Load check history</button><button className="secondary" onClick={() => openAdminForService(selectedService)}>Edit service</button>{selectedService.url && <a className="buttonLink secondaryLink" href={selectedService.url} target="_blank" rel="noreferrer">Open URL</a>}</div>}{selectedService?.last_check_message && <p className="checkMessage">{selectedService.last_check_message}</p>}{selectedService && <div className="dependencyContext"><div><strong>Depends on</strong>{selectedDependsOn.length ? selectedDependsOn.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.depends_on_service_id)}>{dep.depends_on_service_name}</button>) : <span className="muted">No upstream dependencies mapped.</span>}</div><div><strong>Impacts</strong>{selectedDependents.length ? selectedDependents.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.service_id)}>{dep.service_name}</button>) : <span className="muted">No downstream dependents mapped.</span>}</div></div>}{selectedService && histories[selectedService.id]?.length ? <ol className="historyList">{histories[selectedService.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : selectedService ? <p className="muted">Click Load check history for recent probe details.</p> : null}</section>}
 
-    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => item.serviceId ? showService(item.serviceId) : setActiveView('recovery')}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
+    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) setActiveView('recovery'); else if (service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
 
     {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Quick Actions</h2><span>common moves</span></div><div className="quickActions"><button onClick={() => openAdminForNew('device')}>Add device</button><button className="secondary" onClick={() => openAdminForNew('service')}>Add service</button><button className="secondary" onClick={() => setActiveView('import')}>Bulk import</button><button className="secondary" onClick={() => setActiveView('discovery')}>Run discovery</button><button className="secondary" onClick={() => setActiveView('relationships')}>Map dependencies</button><button className="secondary" onClick={() => setActiveView('recovery')}>Add recovery point</button></div></section>}
 
@@ -517,10 +523,10 @@ function App() {
     {activeView === 'discovery' && <section className="gridTwo">
       <form className="panel form" onSubmit={runDiscoveryScan}><h2>Guarded LAN Scan</h2><input placeholder="CIDR, private /24-/32 only" value={scanForm.cidr} onChange={e => setScanForm({ ...scanForm, cidr: e.target.value })} required /><input placeholder="Ports, comma-separated" value={scanForm.ports} onChange={e => setScanForm({ ...scanForm, ports: e.target.value })} required /><p className="muted">Creates candidates only. Private IPv4 ranges only. No auto-import.</p>{busy === 'scan' && <p className="checkMessage">{scanSizeHint(scanForm.cidr, scanForm.ports)} Elapsed: {scanElapsed}s. Still working, not frozen.</p>}{scanResult && <p className="checkMessage">{scanResult}</p>}<button disabled={busy === 'scan'}>{busy === 'scan' ? `Scanning ${scanElapsed}s...` : 'Scan into candidates'}</button></form>
       <form className="panel form" onSubmit={saveCandidate}><h2>Add Discovery Candidate</h2><input placeholder="IP address" value={candidateForm.ip_address} onChange={e => setCandidateForm({ ...candidateForm, ip_address: e.target.value })} required /><input placeholder="Hostname" value={candidateForm.hostname} onChange={e => setCandidateForm({ ...candidateForm, hostname: e.target.value })} /><div className="row"><input placeholder="Guessed kind, e.g. switch, access-point, nas" value={candidateForm.guessed_kind} onChange={e => setCandidateForm({ ...candidateForm, guessed_kind: e.target.value })} /><input placeholder="Open ports JSON, e.g. [22,80,443]" value={candidateForm.open_ports} onChange={e => setCandidateForm({ ...candidateForm, open_ports: e.target.value })} /></div><textarea placeholder="Notes" value={candidateForm.notes} onChange={e => setCandidateForm({ ...candidateForm, notes: e.target.value })} /><button disabled={busy === 'save-candidate'}>{busy === 'save-candidate' ? 'Saving...' : 'Add candidate'}</button></form>
-      <section className="panel"><div className="panelHeader"><h2>Discovery Safety</h2><span>{candidates.filter(candidate => candidate.status === 'new').length} new</span></div><p className="muted">Discovery is review-first. Candidates are not devices until you import them. This keeps scans from polluting inventory with random ghosts and printer goblins.</p><p className="muted">Next step is active CIDR scanning into this queue, LAN-only by default.</p></section>
+      <section className="panel"><div className="panelHeader"><h2>Discovery Safety</h2><span>{candidates.filter(candidate => candidate.status === 'new').length} new</span></div><p className="muted">Discovery is review-first. Candidates are not devices until you import them. This keeps scans from polluting inventory with random ghosts and printer goblins.</p><p className="muted">Run a guarded CIDR scan above or add candidates manually. Candidates stay review-first until imported.</p></section>
     </section>}
 
-    {activeView === 'discovery' && <section className="panel"><div className="panelHeader"><h2>Candidates</h2><span>{candidates.length} total</span></div><div className="checkList">{candidates.map(candidate => <article className="checkCard" key={candidate.id}><div><div className="cardTitle"><strong>{candidate.hostname || candidate.ip_address}</strong><span className={statusClass(candidate.status)}>{candidate.status}</span></div><span>{candidate.ip_address} · {candidate.guessed_kind}</span><span>Ports {candidate.open_ports || '[]'} · last seen {candidate.last_seen_at}</span>{candidate.notes && <p className="checkMessage">{candidate.notes}</p>}</div><div className="manageActions">{candidate.status !== 'imported' && <button className="secondary small" disabled={busy === `candidate-${candidate.id}`} onClick={() => void importCandidate(candidate)}>Import device</button>}{candidate.status !== 'ignored' && <button className="secondary small" disabled={busy === `candidate-${candidate.id}`} onClick={() => void ignoreCandidate(candidate.id)}>Ignore</button>}</div></article>)}{candidates.length === 0 && <p className="muted">No candidates yet. Add one manually for now, active scanning comes next.</p>}</div></section>}
+    {activeView === 'discovery' && <section className="panel"><div className="panelHeader"><h2>Candidates</h2><span>{candidates.length} total</span></div><div className="checkList">{candidates.map(candidate => { const importedHost = hostByIp.get(candidate.ip_address); return <article className="checkCard" key={candidate.id}><div><div className="cardTitle"><strong>{candidate.hostname || candidate.ip_address}</strong><span className={statusClass(candidate.status)}>{candidate.status}</span></div><span>{candidate.ip_address} · {candidate.guessed_kind}</span><span>Ports {candidate.open_ports || '[]'} · last seen {candidate.last_seen_at}</span>{importedHost && <span>Imported as {importedHost.name}</span>}{candidate.notes && <p className="checkMessage">{candidate.notes}</p>}</div><div className="manageActions">{importedHost && <button className="secondary small" onClick={() => showHost(importedHost.id)}>Open device</button>}{importedHost && <button className="secondary small" onClick={() => addServiceForHost(importedHost)}>Add service</button>}{candidate.status !== 'imported' && !importedHost && <button className="secondary small" disabled={busy === `candidate-${candidate.id}`} onClick={() => void importCandidate(candidate)}>{candidate.status === 'ignored' ? 'Import anyway' : 'Import device'}</button>}{candidate.status !== 'ignored' && <button className="secondary small" disabled={busy === `candidate-${candidate.id}`} onClick={() => void ignoreCandidate(candidate.id)}>Ignore</button>}</div></article>; })}{candidates.length === 0 && <p className="muted">No candidates yet. Run a guarded scan above or add a candidate manually.</p>}</div></section>}
 
 
     {activeView === 'import' && <section className="gridTwo"><form className="panel form" onSubmit={importInventory}><h2>Bulk Import</h2><p className="muted">{importHint}</p><div className="formActions"><a className="buttonLink secondaryLink" href="/api/import/template.csv">Download CSV template</a><button type="button" className="secondary" disabled={busy === 'preview-import' || !importCsv.trim()} onClick={() => void previewImport()}>{busy === 'preview-import' ? 'Previewing...' : 'Preview CSV'}</button><button disabled={busy === 'import' || !importCsv.trim()}>{busy === 'import' ? 'Importing...' : 'Import CSV'}</button></div><textarea className="importBox" placeholder="Paste completed CSV template here" value={importCsv} onChange={e => { setImportCsv(e.target.value); setImportPreview(null); setImportResult(null); }} required />{importResult && <p className="checkMessage">{importResult}</p>}</form><section className="panel"><div className="panelHeader"><h2>Import Preview</h2><span>{importPreview ? `${importPreview.rows} rows` : 'dry run'}</span></div>{importPreview ? <><div className="previewStats"><span>{importPreview.devices} devices</span><span>{importPreview.services} services</span><span>{importPreview.creates} create</span><span>{importPreview.updates} update</span><span>{importPreview.skips} skip</span></div>{importPreview.warnings.length > 0 && <div className="warningBox"><strong>Warnings</strong>{importPreview.warnings.map(warning => <p key={warning}>{warning}</p>)}</div>}<div className="previewList">{importPreview.items.slice(0, 30).map(item => <article key={`${item.rowNumber}-${item.type}-${item.name}`} className="previewItem"><span>Row {item.rowNumber}</span><strong>{item.name}</strong><em>{item.type} · {item.action}</em>{item.warnings.map(warning => <p key={warning}>{warning}</p>)}</article>)}</div>{importPreview.items.length > 30 && <p className="muted">Showing first 30 rows. Import will process all rows.</p>}</> : <><p className="muted">Preview before importing to see creates, updates, skipped rows, and missing device links.</p><p className="muted">CSV import does not delete anything. That is deliberate. Teeth, but not chainsaw mode.</p></>}</section></section>}

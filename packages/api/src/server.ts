@@ -494,9 +494,9 @@ app.post<{ Body: CheckInput }>('/api/checks', async (request, reply) => {
   if (!body.service_id) throw new Error('service_id is required');
   const target = requiredString(body.target, 'target');
   const result = db.prepare(`
-    INSERT INTO checks (service_id, kind, target, interval_seconds)
-    VALUES (?, ?, ?, ?)
-  `).run(body.service_id, body.kind || 'http', target, body.interval_seconds || 300);
+    INSERT INTO checks (service_id, kind, target, interval_seconds, enabled)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(body.service_id, body.kind || 'http', target, body.interval_seconds || 300, body.enabled === false || body.enabled === 0 ? 0 : 1);
   reply.status(201);
   return db.prepare('SELECT * FROM checks WHERE id = ?').get(result.lastInsertRowid);
 });
