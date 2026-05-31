@@ -113,3 +113,5 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .dependencyContext > div { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.42); padding: 12px; display: grid; gap: 8px; }
 .inlineLink { width: fit-content; background: rgba(141,200,255,.16); color: #dbeafe; box-shadow: none; padding: 8px 11px; font-size: .82rem; }
 @media (max-width: 850px) { .dependencyContext { grid-template-columns: 1fr; } }
+.mini .manageActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.inlineManage { margin-top: 8px; }
