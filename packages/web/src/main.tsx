@@ -133,6 +133,7 @@ function App() {
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
   const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'import' | 'incidents' | 'admin'>('dashboard');
+  const [navCollapsed, setNavCollapsed] = useState(false);
 
   useEffect(() => {
     if (!scanStartedAt) return;
@@ -480,10 +481,19 @@ function App() {
     ...services.filter(service => !service.runbook?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing a runbook`, serviceId: service.id, action: 'Add runbook' }))
   ].slice(0, 10);
 
-  return <main>
+  const navGroups = [
+    { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
+    { label: 'Inventory', items: [{ view: 'inventory' as const, label: 'Devices & Services', icon: '▦' }, { view: 'admin' as const, label: 'Add / Edit', icon: '+' }, { view: 'import' as const, label: 'Bulk Import', icon: '⇪' }, { view: 'discovery' as const, label: 'Discovery', icon: '⌕' }] },
+    { label: 'Operations', items: [{ view: 'monitoring' as const, label: 'Monitoring', icon: '◉' }, { view: 'relationships' as const, label: 'Relationships', icon: '⇄' }, { view: 'recovery' as const, label: 'Recovery', icon: '↺' }] }
+  ];
+
+  return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
+    <aside className="sideNav" aria-label="Primary navigation">
+      <div className="sideBrand"><div><strong>Ledger</strong><span>HomeOps</span></div><button className="navToggle" type="button" aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={() => setNavCollapsed(value => !value)}>{navCollapsed ? '›' : '‹'}</button></div>
+      {navGroups.map(group => <div className="navGroup" key={group.label}><span className="navGroupLabel">{group.label}</span>{group.items.map(item => <button key={item.view} className={activeView === item.view ? 'navItem activeNavItem' : 'navItem'} title={item.label} onClick={() => setActiveView(item.view)}><span className="navIcon">{item.icon}</span><span className="navText">{item.label}</span></button>)}</div>)}
+    </aside>
     <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button><button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button><a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
-    <nav className="tabs"><button className={activeView === 'dashboard' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('dashboard')}>Dashboard</button><button className={activeView === 'inventory' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('inventory')}>Devices</button><button className={activeView === 'monitoring' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('monitoring')}>Monitoring</button><button className={activeView === 'discovery' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('discovery')}>Discovery</button><button className={activeView === 'relationships' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('relationships')}>Relationships</button><button className={activeView === 'recovery' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('recovery')}>Recovery</button><button className={activeView === 'import' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('import')}>Import</button><button className={activeView === 'incidents' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('incidents')}>Incidents</button><button className={activeView === 'admin' ? 'activeTab' : 'secondary'} onClick={() => setActiveView('admin')}>Admin</button></nav>
 
     <section className="cards"><Metric label="Devices" value={summary?.hosts.count ?? '...'} hint="Open inventory" onClick={() => showHost(null)} /><Metric label="Services" value={summary?.services.count ?? '...'} hint="Open services" onClick={() => showServices('all')} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} hint="Open critical/high" onClick={() => showServices('all', 'high-critical')} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} hint="Open tickets" onClick={() => openIncidents('open')} /></section>
 
