@@ -155,3 +155,18 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 }
 .fileDrop span { font-weight: 700; color: #f8fafc; }
 .fileDrop input { padding: 8px 0; }
+
+.configPreview {
+  min-height: 260px;
+  max-height: 520px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border: 1px solid rgba(255,255,255,.1);
+  border-radius: 16px;
+  background: rgba(3,8,20,.62);
+  color: #dbeafe;
+  padding: 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: .86rem;
+}

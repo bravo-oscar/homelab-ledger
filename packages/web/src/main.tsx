@@ -6,7 +6,7 @@ const API = import.meta.env.VITE_API_URL ?? '';
 
 type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
 type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; notes: string; parent_host_id?: number; parent_host_name?: string };
-type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; backup_policy: string; backup_method: string; snapshot_policy: string; rollback_plan: string; runbook: string; notes: string; last_check_message?: string; last_checked_at?: string };
+type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; host_ip?: string; backup_policy: string; backup_method: string; snapshot_policy: string; rollback_plan: string; runbook: string; notes: string; last_check_message?: string; last_checked_at?: string };
 type Incident = { id: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; resolved_at?: string; notes: string };
 type CheckResult = { id: number; status: string; message: string; latency_ms?: number; checked_at: string; target: string };
 type Check = { id: number; service_id: number; service_name: string; service_status: string; kind: string; target: string; interval_seconds: number; enabled: number; last_status?: string; last_message?: string; last_checked_at?: string };
@@ -96,6 +96,36 @@ async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json();
 }
 
+
+function slugifyHostname(value: string) {
+  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'service';
+}
+
+function serviceTarget(service: Service) {
+  if (service.url?.trim()) {
+    try {
+      const url = new URL(service.url);
+      const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+      return { scheme: url.protocol.replace(':', ''), host: url.hostname, port, upstream: `${url.protocol}//${url.hostname}${url.port ? `:${url.port}` : ''}` };
+    } catch {
+      return null;
+    }
+  }
+  if (!service.host_ip || !service.port) return null;
+  const scheme = service.port === 443 || service.port === 8443 || service.port === 8006 ? 'https' : 'http';
+  return { scheme, host: service.host_ip, port: String(service.port), upstream: `${scheme}://${service.host_ip}:${service.port}` };
+}
+
+function proxyWarnings(service: Service) {
+  const target = serviceTarget(service);
+  const warnings = [];
+  if (!target) warnings.push('Missing URL or host IP + port');
+  if (service.url?.startsWith('http://')) warnings.push('Currently plain HTTP');
+  if (target?.scheme === 'https' && service.last_check_message?.includes('TLS_INVALID')) warnings.push('Upstream TLS has a cert issue');
+  if (!service.host_ip && !service.url?.trim()) warnings.push('No device IP available');
+  return warnings;
+}
+
 function App() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [hosts, setHosts] = useState<Host[]>([]);
@@ -132,9 +162,12 @@ function App() {
   const [incidentFilter, setIncidentFilter] = useState('open');
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
-  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'import' | 'incidents' | 'admin'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'proxy' | 'import' | 'incidents' | 'admin'>('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [adminControls, setAdminControls] = useState(false);
+  const [proxyDomain, setProxyDomain] = useState('sambo.pw');
+  const [caddyTargetIp, setCaddyTargetIp] = useState('');
+  const [proxyOnlyNeedsWork, setProxyOnlyNeedsWork] = useState(true);
 
   useEffect(() => {
     if (!scanStartedAt) return;
@@ -496,6 +529,9 @@ function App() {
     !service.runbook?.trim() ? 'Missing runbook' : null
   ].filter((issue): issue is string => Boolean(issue));
   const unconfiguredServices = services.map(service => ({ service, issues: serviceReviewIssues(service) })).filter(item => item.issues.length > 0);
+  const proxyPlanItems = services.map(service => ({ service, hostname: `${slugifyHostname(service.name)}.${proxyDomain.replace(/^\*\.?/, '').trim() || 'local'}`, target: serviceTarget(service), warnings: proxyWarnings(service) })).filter(item => !proxyOnlyNeedsWork || item.warnings.length > 0 || item.service.url?.startsWith('http://') || !item.target);
+  const caddyPlan = proxyPlanItems.filter(item => item.target).map(item => `${item.hostname} {\n  reverse_proxy ${item.target!.upstream}${item.target!.scheme === 'https' ? ` {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }` : ''}\n}`).join('\n\n');
+  const dnsPlan = proxyPlanItems.map(item => `${item.hostname}  A  ${caddyTargetIp || '<caddy-ip>'}`).join('\n');
   const filtersActive = Boolean(search.trim()) || selectedHostId !== null || selectedServiceId !== null || statusFilter !== 'all' || criticalityFilter !== 'all';
 
   const riskItems = [
@@ -514,7 +550,7 @@ function App() {
   const navGroups = [
     { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'review' as const, label: 'Review Queue', icon: '◇' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
     { label: 'Inventory', items: [{ view: 'inventory' as const, label: 'Devices & Services', icon: '▦' }, { view: 'admin' as const, label: 'Add / Edit', icon: '+', admin: true }, { view: 'import' as const, label: 'Bulk Import', icon: '⇪', admin: true }, { view: 'discovery' as const, label: 'Discovery', icon: '⌕', admin: true }] },
-    { label: 'Operations', items: [{ view: 'monitoring' as const, label: 'Monitoring', icon: '◉' }, { view: 'relationships' as const, label: 'Relationships', icon: '⇄' }, { view: 'recovery' as const, label: 'Recovery', icon: '↺' }] }
+    { label: 'Operations', items: [{ view: 'monitoring' as const, label: 'Monitoring', icon: '◉' }, { view: 'proxy' as const, label: 'Proxy / DNS', icon: '⇥' }, { view: 'relationships' as const, label: 'Relationships', icon: '⇄' }, { view: 'recovery' as const, label: 'Recovery', icon: '↺' }] }
   ];
 
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
@@ -533,7 +569,7 @@ function App() {
 
     {activeView === 'inventory' && (selectedHost || selectedService) && <section className="panel focusPanel"><div className="panelHeader"><h2>{selectedService ? selectedService.name : selectedHost?.name}</h2><span>Focused view</span></div>{selectedHost && <p className="muted">{selectedHost.kind} · {selectedHost.hostname || selectedHost.ip_address || 'no address'} · {selectedHost.criticality}{selectedHost.parent_host_name ? ` · runs on ${selectedHost.parent_host_name}` : ''}</p>}{selectedService && <div className="focusActions"><button onClick={() => void loadHistory(selectedService.id)}>Load check history</button>{adminControls && <button className="secondary" onClick={() => openAdminForService(selectedService)}>Edit service</button>}{selectedService.url && <a className="buttonLink secondaryLink" href={selectedService.url} target="_blank" rel="noreferrer">Open URL</a>}</div>}{selectedService?.last_check_message && <p className="checkMessage">{selectedService.last_check_message}</p>}{selectedService && <div className="dependencyContext"><div><strong>Depends on</strong>{selectedDependsOn.length ? selectedDependsOn.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.depends_on_service_id)}>{dep.depends_on_service_name}</button>) : <span className="muted">No upstream dependencies mapped.</span>}</div><div><strong>Impacts</strong>{selectedDependents.length ? selectedDependents.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.service_id)}>{dep.service_name}</button>) : <span className="muted">No downstream dependents mapped.</span>}</div></div>}{selectedService && histories[selectedService.id]?.length ? <ol className="historyList">{histories[selectedService.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : selectedService ? <p className="muted">Click Load check history for recent probe details.</p> : null}</section>}
 
-    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Operator Brief</h2><span>{adminControls ? 'admin controls visible' : 'read-first mode'}</span></div><div className="quickActions"><button className="secondary" onClick={() => openIncidents('open')}>{incidents.filter(i => i.status === 'open').length} open incidents</button><button className="secondary" onClick={() => showServices('down')}>{services.filter(service => service.status === 'down').length} down services</button><button className="secondary" onClick={() => setActiveView('recovery')}>{staleRecoveryPoints.length} recovery items need review</button><button className="secondary" onClick={() => setActiveView('review')}>{unconfiguredServices.length} services need configuration</button></div><p className="muted">Operator mode keeps the ledger readable. Flip on Admin controls only when you need to change inventory, imports, checks, or relationships.</p></section>}
+    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Operator Brief</h2><span>{adminControls ? 'admin controls visible' : 'read-first mode'}</span></div><div className="quickActions"><button className="secondary" onClick={() => openIncidents('open')}>{incidents.filter(i => i.status === 'open').length} open incidents</button><button className="secondary" onClick={() => showServices('down')}>{services.filter(service => service.status === 'down').length} down services</button><button className="secondary" onClick={() => setActiveView('recovery')}>{staleRecoveryPoints.length} recovery items need review</button><button className="secondary" onClick={() => setActiveView('review')}>{unconfiguredServices.length} services need configuration</button><button className="secondary" onClick={() => setActiveView('proxy')}>{proxyPlanItems.length} proxy/DNS items</button></div><p className="muted">Operator mode keeps the ledger readable. Flip on Admin controls only when you need to change inventory, imports, checks, or relationships.</p></section>}
 
     {activeView === 'review' && <section className="panel"><div className="panelHeader"><h2>Review Queue</h2><span>{unconfiguredServices.length} services need configuration</span></div><p className="muted">Imported and newly added services land here until the basics are filled in. Open them to inspect, flip on Admin controls to finalize the missing fields.</p><div className="checkList">{unconfiguredServices.map(({ service, issues }) => <article className="checkCard" key={service.id}><div><div className="cardTitle"><strong>{service.name}</strong><span className={statusClass(service.status)}>{service.status}</span></div><span>{service.host_name || 'No device'} · {service.kind} · {service.criticality}</span><div className="serviceChips">{issues.map(issue => <span key={issue}>{issue}</span>)}</div></div><div className="manageActions"><button className="secondary small" onClick={() => showService(service.id)}>Open service</button>{adminControls && <button className="small" onClick={() => editService(service)}>Finalize</button>}</div></article>)}{unconfiguredServices.length === 0 && <div className="emptyState"><strong>Review queue is clear.</strong><p>Everything has the minimum service metadata, checks, backup notes, rollback plan, and runbook.</p></div>}</div></section>}
 
@@ -541,6 +577,12 @@ function App() {
 
     {activeView === 'dashboard' && adminControls && <section className="panel"><div className="panelHeader"><h2>Admin Quick Actions</h2><span>common moves</span></div><div className="quickActions"><button onClick={() => openAdminForNew('device')}>Add device</button><button className="secondary" onClick={() => openAdminForNew('service')}>Add service</button><button className="secondary" onClick={() => setActiveView('import')}>Bulk import</button><button className="secondary" onClick={() => setActiveView('discovery')}>Run discovery</button><button className="secondary" onClick={() => setActiveView('relationships')}>Map dependencies</button><button className="secondary" onClick={() => setActiveView('recovery')}>Add recovery point</button></div></section>}
 
+
+    {activeView === 'proxy' && <section className="gridTwo"><section className="panel form"><h2>Proxy / DNS Plan</h2><p className="muted">Preview-only for now. This turns inventory into clean hostnames, Caddy reverse-proxy blocks, and DNS records. Nothing is applied automatically.</p><div className="row"><input placeholder="Base domain" value={proxyDomain} onChange={e => setProxyDomain(e.target.value)} /><input placeholder="Caddy IP for DNS records" value={caddyTargetIp} onChange={e => setCaddyTargetIp(e.target.value)} /></div><label className="checkToggle"><input type="checkbox" checked={proxyOnlyNeedsWork} onChange={e => setProxyOnlyNeedsWork(e.target.checked)} /> Show only services needing proxy/DNS attention</label><div className="formActions"><button type="button" className="secondary" onClick={() => navigator.clipboard?.writeText(caddyPlan)}>Copy Caddyfile</button><button type="button" className="secondary" onClick={() => navigator.clipboard?.writeText(dnsPlan)}>Copy DNS plan</button></div></section><section className="panel"><div className="panelHeader"><h2>Plan Summary</h2><span>{proxyPlanItems.length} services</span></div><p className="muted">Golden path: DNS points clean names at Caddy. Caddy terminates trusted HTTPS and proxies to the weird internal IP/port.</p><div className="previewStats"><span>{proxyPlanItems.filter(item => item.target).length} routable</span><span>{proxyPlanItems.filter(item => item.warnings.length).length} warnings</span><span>{services.filter(service => service.url?.startsWith('http://')).length} plain HTTP</span></div></section></section>}
+
+    {activeView === 'proxy' && <section className="panel"><div className="panelHeader"><h2>Service Routes</h2><span>review before applying</span></div><div className="checkList">{proxyPlanItems.map(item => <article className="checkCard" key={item.service.id}><div><div className="cardTitle"><strong>{item.hostname}</strong><span className={item.target ? 'transport pending' : 'transport http'}>{item.target ? 'route planned' : 'needs target'}</span></div><span>{item.service.name} · {item.service.host_name || 'No device'} · {item.target?.upstream || 'No URL/port target'}</span>{item.warnings.length > 0 && <div className="serviceChips">{item.warnings.map(warning => <span className="transport tlsWarn" key={warning}>{warning}</span>)}</div>}</div><div className="manageActions"><button className="secondary small" onClick={() => showService(item.service.id)}>Open service</button>{adminControls && <button className="small" onClick={() => editService(item.service)}>Edit source</button>}</div></article>)}{proxyPlanItems.length === 0 && <div className="emptyState"><strong>No proxy/DNS work found.</strong><p>Turn off the filter to generate config for every service.</p></div>}</div></section>}
+
+    {activeView === 'proxy' && <section className="gridTwo"><section className="panel"><div className="panelHeader"><h2>Caddyfile Preview</h2><span>export only</span></div><pre className="configPreview">{caddyPlan || '# No routable services yet'}</pre></section><section className="panel"><div className="panelHeader"><h2>DNS Plan</h2><span>{proxyDomain}</span></div><pre className="configPreview">{dnsPlan || '# No DNS records yet'}</pre></section></section>}
 
     {activeView === 'monitoring' && adminControls && <section className="gridTwo">
       <form className="panel form" onSubmit={saveCheck}><h2>{editingCheckId ? 'Edit Check' : 'Add Check'}</h2><select value={checkForm.service_id} onChange={e => setCheckForm({ ...checkForm, service_id: e.target.value })} required><option value="">Choose service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><div className="row"><select value={checkForm.kind} onChange={e => setCheckForm({ ...checkForm, kind: e.target.value })}><option value="http">http</option><option value="tcp">tcp</option><option value="smtp">smtp</option></select><input placeholder="Interval seconds" value={checkForm.interval_seconds} onChange={e => setCheckForm({ ...checkForm, interval_seconds: e.target.value })} /></div><input placeholder="Target, e.g. https://host/health or 10.2.3.5:8006" value={checkForm.target} onChange={e => setCheckForm({ ...checkForm, target: e.target.value })} required /><label className="checkToggle"><input type="checkbox" checked={checkForm.enabled} onChange={e => setCheckForm({ ...checkForm, enabled: e.target.checked })} /> Enabled</label><div className="formActions"><button disabled={busy === 'save-check'}>{busy === 'save-check' ? 'Saving...' : editingCheckId ? 'Save check' : 'Add check'}</button>{editingCheckId && <button type="button" className="secondary" onClick={cancelCheckEdit}>Cancel</button>}</div></form>
