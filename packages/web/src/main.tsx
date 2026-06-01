@@ -132,7 +132,7 @@ function App() {
   const [incidentFilter, setIncidentFilter] = useState('open');
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
-  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'import' | 'incidents' | 'admin'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'import' | 'incidents' | 'admin'>('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [adminControls, setAdminControls] = useState(false);
 
@@ -485,6 +485,17 @@ function App() {
   const hostByIp = new Map(hosts.filter(host => host.ip_address).map(host => [host.ip_address, host]));
 
   const staleRecoveryPoints = recoveryPoints.filter(point => ['stale', 'failed'].includes(recoveryStatus(point)));
+  const checksByService = new Map<number, number>();
+  checks.forEach(check => checksByService.set(check.service_id, (checksByService.get(check.service_id) ?? 0) + 1));
+  const serviceReviewIssues = (service: Service) => [
+    !service.host_id ? 'No device linked' : null,
+    !service.url?.trim() && !service.port ? 'No URL or port' : null,
+    !checksByService.has(service.id) ? 'No health check' : null,
+    !service.backup_policy?.trim() ? 'Missing backup notes' : null,
+    !service.rollback_plan?.trim() ? 'Missing rollback plan' : null,
+    !service.runbook?.trim() ? 'Missing runbook' : null
+  ].filter((issue): issue is string => Boolean(issue));
+  const unconfiguredServices = services.map(service => ({ service, issues: serviceReviewIssues(service) })).filter(item => item.issues.length > 0);
   const filtersActive = Boolean(search.trim()) || selectedHostId !== null || selectedServiceId !== null || statusFilter !== 'all' || criticalityFilter !== 'all';
 
   const riskItems = [
@@ -501,7 +512,7 @@ function App() {
   ].slice(0, 10);
 
   const navGroups = [
-    { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
+    { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'review' as const, label: 'Review Queue', icon: '◇' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
     { label: 'Inventory', items: [{ view: 'inventory' as const, label: 'Devices & Services', icon: '▦' }, { view: 'admin' as const, label: 'Add / Edit', icon: '+', admin: true }, { view: 'import' as const, label: 'Bulk Import', icon: '⇪', admin: true }, { view: 'discovery' as const, label: 'Discovery', icon: '⌕', admin: true }] },
     { label: 'Operations', items: [{ view: 'monitoring' as const, label: 'Monitoring', icon: '◉' }, { view: 'relationships' as const, label: 'Relationships', icon: '⇄' }, { view: 'recovery' as const, label: 'Recovery', icon: '↺' }] }
   ];
@@ -522,7 +533,9 @@ function App() {
 
     {activeView === 'inventory' && (selectedHost || selectedService) && <section className="panel focusPanel"><div className="panelHeader"><h2>{selectedService ? selectedService.name : selectedHost?.name}</h2><span>Focused view</span></div>{selectedHost && <p className="muted">{selectedHost.kind} · {selectedHost.hostname || selectedHost.ip_address || 'no address'} · {selectedHost.criticality}{selectedHost.parent_host_name ? ` · runs on ${selectedHost.parent_host_name}` : ''}</p>}{selectedService && <div className="focusActions"><button onClick={() => void loadHistory(selectedService.id)}>Load check history</button>{adminControls && <button className="secondary" onClick={() => openAdminForService(selectedService)}>Edit service</button>}{selectedService.url && <a className="buttonLink secondaryLink" href={selectedService.url} target="_blank" rel="noreferrer">Open URL</a>}</div>}{selectedService?.last_check_message && <p className="checkMessage">{selectedService.last_check_message}</p>}{selectedService && <div className="dependencyContext"><div><strong>Depends on</strong>{selectedDependsOn.length ? selectedDependsOn.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.depends_on_service_id)}>{dep.depends_on_service_name}</button>) : <span className="muted">No upstream dependencies mapped.</span>}</div><div><strong>Impacts</strong>{selectedDependents.length ? selectedDependents.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.service_id)}>{dep.service_name}</button>) : <span className="muted">No downstream dependents mapped.</span>}</div></div>}{selectedService && histories[selectedService.id]?.length ? <ol className="historyList">{histories[selectedService.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : selectedService ? <p className="muted">Click Load check history for recent probe details.</p> : null}</section>}
 
-    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Operator Brief</h2><span>{adminControls ? 'admin controls visible' : 'read-first mode'}</span></div><div className="quickActions"><button className="secondary" onClick={() => openIncidents('open')}>{incidents.filter(i => i.status === 'open').length} open incidents</button><button className="secondary" onClick={() => showServices('down')}>{services.filter(service => service.status === 'down').length} down services</button><button className="secondary" onClick={() => setActiveView('recovery')}>{staleRecoveryPoints.length} recovery items need review</button></div><p className="muted">Operator mode keeps the ledger readable. Flip on Admin controls only when you need to change inventory, imports, checks, or relationships.</p></section>}
+    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Operator Brief</h2><span>{adminControls ? 'admin controls visible' : 'read-first mode'}</span></div><div className="quickActions"><button className="secondary" onClick={() => openIncidents('open')}>{incidents.filter(i => i.status === 'open').length} open incidents</button><button className="secondary" onClick={() => showServices('down')}>{services.filter(service => service.status === 'down').length} down services</button><button className="secondary" onClick={() => setActiveView('recovery')}>{staleRecoveryPoints.length} recovery items need review</button><button className="secondary" onClick={() => setActiveView('review')}>{unconfiguredServices.length} services need configuration</button></div><p className="muted">Operator mode keeps the ledger readable. Flip on Admin controls only when you need to change inventory, imports, checks, or relationships.</p></section>}
+
+    {activeView === 'review' && <section className="panel"><div className="panelHeader"><h2>Review Queue</h2><span>{unconfiguredServices.length} services need configuration</span></div><p className="muted">Imported and newly added services land here until the basics are filled in. Open them to inspect, flip on Admin controls to finalize the missing fields.</p><div className="checkList">{unconfiguredServices.map(({ service, issues }) => <article className="checkCard" key={service.id}><div><div className="cardTitle"><strong>{service.name}</strong><span className={statusClass(service.status)}>{service.status}</span></div><span>{service.host_name || 'No device'} · {service.kind} · {service.criticality}</span><div className="serviceChips">{issues.map(issue => <span key={issue}>{issue}</span>)}</div></div><div className="manageActions"><button className="secondary small" onClick={() => showService(service.id)}>Open service</button>{adminControls && <button className="small" onClick={() => editService(service)}>Finalize</button>}</div></article>)}{unconfiguredServices.length === 0 && <div className="emptyState"><strong>Review queue is clear.</strong><p>Everything has the minimum service metadata, checks, backup notes, rollback plan, and runbook.</p></div>}</div></section>}
 
     {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) setActiveView('recovery'); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
 
