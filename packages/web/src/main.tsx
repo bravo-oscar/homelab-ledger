@@ -168,6 +168,7 @@ function App() {
   const [proxyDomain, setProxyDomain] = useState('sambo.pw');
   const [caddyTargetIp, setCaddyTargetIp] = useState('');
   const [proxyOnlyNeedsWork, setProxyOnlyNeedsWork] = useState(true);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!scanStartedAt) return;
@@ -493,6 +494,31 @@ function App() {
     if (kind === 'service' && selectedHostId) setServiceForm(current => ({ ...current, host_id: String(selectedHostId) }));
   }
 
+  async function copyText(label: string, text: string) {
+    if (!text.trim()) { setCopyStatus(`Nothing to copy for ${label}.`); return; }
+    setError(null);
+    try {
+      if (navigator.clipboard?.writeText && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error('Clipboard is blocked by this browser/context');
+      }
+      setCopyStatus(`Copied ${label}.`);
+    } catch (err) {
+      setCopyStatus(`${label} could not be copied automatically. Select the preview text below and copy it manually.`);
+      setError(err instanceof Error ? err.message : 'Clipboard copy failed');
+    }
+  }
+
   useEffect(() => { void load(); }, []);
 
   const visibleServices = services.filter(service => {
@@ -578,7 +604,7 @@ function App() {
     {activeView === 'dashboard' && adminControls && <section className="panel"><div className="panelHeader"><h2>Admin Quick Actions</h2><span>common moves</span></div><div className="quickActions"><button onClick={() => openAdminForNew('device')}>Add device</button><button className="secondary" onClick={() => openAdminForNew('service')}>Add service</button><button className="secondary" onClick={() => setActiveView('import')}>Bulk import</button><button className="secondary" onClick={() => setActiveView('discovery')}>Run discovery</button><button className="secondary" onClick={() => setActiveView('relationships')}>Map dependencies</button><button className="secondary" onClick={() => setActiveView('recovery')}>Add recovery point</button></div></section>}
 
 
-    {activeView === 'proxy' && <section className="gridTwo"><section className="panel form"><h2>Proxy / DNS Plan</h2><p className="muted">Preview-only for now. This turns inventory into clean hostnames, Caddy reverse-proxy blocks, and DNS records. Nothing is applied automatically.</p><div className="row"><input placeholder="Base domain" value={proxyDomain} onChange={e => setProxyDomain(e.target.value)} /><input placeholder="Caddy IP for DNS records" value={caddyTargetIp} onChange={e => setCaddyTargetIp(e.target.value)} /></div><label className="checkToggle"><input type="checkbox" checked={proxyOnlyNeedsWork} onChange={e => setProxyOnlyNeedsWork(e.target.checked)} /> Show only services needing proxy/DNS attention</label><div className="formActions"><button type="button" className="secondary" onClick={() => navigator.clipboard?.writeText(caddyPlan)}>Copy Caddyfile</button><button type="button" className="secondary" onClick={() => navigator.clipboard?.writeText(dnsPlan)}>Copy DNS plan</button></div></section><section className="panel"><div className="panelHeader"><h2>Plan Summary</h2><span>{proxyPlanItems.length} services</span></div><p className="muted">Golden path: DNS points clean names at Caddy. Caddy terminates trusted HTTPS and proxies to the weird internal IP/port.</p><div className="previewStats"><span>{proxyPlanItems.filter(item => item.target).length} routable</span><span>{proxyPlanItems.filter(item => item.warnings.length).length} warnings</span><span>{services.filter(service => service.url?.startsWith('http://')).length} plain HTTP</span></div></section></section>}
+    {activeView === 'proxy' && <section className="gridTwo"><section className="panel form"><h2>Proxy / DNS Plan</h2><p className="muted">Preview-only for now. This turns inventory into clean hostnames, Caddy reverse-proxy blocks, and DNS records. Nothing is applied automatically.</p><div className="row"><input placeholder="Base domain" value={proxyDomain} onChange={e => setProxyDomain(e.target.value)} /><input placeholder="Caddy IP for DNS records" value={caddyTargetIp} onChange={e => setCaddyTargetIp(e.target.value)} /></div><label className="checkToggle"><input type="checkbox" checked={proxyOnlyNeedsWork} onChange={e => setProxyOnlyNeedsWork(e.target.checked)} /> Show only services needing proxy/DNS attention</label><div className="formActions"><button type="button" className="secondary" onClick={() => void copyText('Caddyfile', caddyPlan)}>Copy Caddyfile</button><button type="button" className="secondary" onClick={() => void copyText('DNS plan', dnsPlan)}>Copy DNS plan</button></div>{copyStatus && <p className="copyStatus">{copyStatus}</p>}</section><section className="panel"><div className="panelHeader"><h2>Plan Summary</h2><span>{proxyPlanItems.length} services</span></div><p className="muted">Golden path: DNS points clean names at Caddy. Caddy terminates trusted HTTPS and proxies to the weird internal IP/port.</p><div className="previewStats"><span>{proxyPlanItems.filter(item => item.target).length} routable</span><span>{proxyPlanItems.filter(item => item.warnings.length).length} warnings</span><span>{services.filter(service => service.url?.startsWith('http://')).length} plain HTTP</span></div></section></section>}
 
     {activeView === 'proxy' && <section className="panel"><div className="panelHeader"><h2>Service Routes</h2><span>review before applying</span></div><div className="checkList">{proxyPlanItems.map(item => <article className="checkCard" key={item.service.id}><div><div className="cardTitle"><strong>{item.hostname}</strong><span className={item.target ? 'transport pending' : 'transport http'}>{item.target ? 'route planned' : 'needs target'}</span></div><span>{item.service.name} · {item.service.host_name || 'No device'} · {item.target?.upstream || 'No URL/port target'}</span>{item.warnings.length > 0 && <div className="serviceChips">{item.warnings.map(warning => <span className="transport tlsWarn" key={warning}>{warning}</span>)}</div>}</div><div className="manageActions"><button className="secondary small" onClick={() => showService(item.service.id)}>Open service</button>{adminControls && <button className="small" onClick={() => editService(item.service)}>Edit source</button>}</div></article>)}{proxyPlanItems.length === 0 && <div className="emptyState"><strong>No proxy/DNS work found.</strong><p>Turn off the filter to generate config for every service.</p></div>}</div></section>}
 
