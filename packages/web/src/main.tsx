@@ -17,6 +17,7 @@ type BlastRadius = { service_id: number; service_name: string; service_status: s
 type DiscoveryScanResult = { scanned: string; found: number; candidates: DiscoveryCandidate[] };
 type ImportPreviewItem = { rowNumber: number; type: 'device' | 'service'; name: string; action: 'create' | 'update' | 'skip'; warnings: string[] };
 type ImportPreview = { rows: number; devices: number; services: number; creates: number; updates: number; skips: number; warnings: string[]; items: ImportPreviewItem[] };
+type DnsVerifyResult = { hostname: string; expectedIp: string; addresses: string[]; status: 'ok' | 'drift' | 'missing' | 'observed'; error?: string };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', parent_host_id: '', notes: '' };
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', notes: '' };
@@ -169,6 +170,7 @@ function App() {
   const [caddyTargetIp, setCaddyTargetIp] = useState('');
   const [proxyOnlyNeedsWork, setProxyOnlyNeedsWork] = useState(true);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [dnsResults, setDnsResults] = useState<DnsVerifyResult[]>([]);
 
   useEffect(() => {
     if (!scanStartedAt) return;
@@ -519,6 +521,18 @@ function App() {
     }
   }
 
+  async function verifyDnsPlan() {
+    setBusy('verify-dns'); setError(null); setDnsResults([]);
+    try {
+      const result = await jsonFetch<{ checked: number; results: DnsVerifyResult[] }>('/api/dns/verify', {
+        method: 'POST',
+        body: JSON.stringify({ records: proxyPlanItems.map(item => ({ hostname: item.hostname, expectedIp: caddyTargetIp })) })
+      });
+      setDnsResults(result.results);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to verify DNS plan'); }
+    finally { setBusy(null); }
+  }
+
   useEffect(() => { void load(); }, []);
 
   const visibleServices = services.filter(service => {
@@ -604,7 +618,7 @@ function App() {
     {activeView === 'dashboard' && adminControls && <section className="panel"><div className="panelHeader"><h2>Admin Quick Actions</h2><span>common moves</span></div><div className="quickActions"><button onClick={() => openAdminForNew('device')}>Add device</button><button className="secondary" onClick={() => openAdminForNew('service')}>Add service</button><button className="secondary" onClick={() => setActiveView('import')}>Bulk import</button><button className="secondary" onClick={() => setActiveView('discovery')}>Run discovery</button><button className="secondary" onClick={() => setActiveView('relationships')}>Map dependencies</button><button className="secondary" onClick={() => setActiveView('recovery')}>Add recovery point</button></div></section>}
 
 
-    {activeView === 'proxy' && <section className="gridTwo"><section className="panel form"><h2>Proxy / DNS Plan</h2><p className="muted">Preview-only for now. This turns inventory into clean hostnames, Caddy reverse-proxy blocks, and DNS records. Nothing is applied automatically.</p><div className="row"><input placeholder="Base domain" value={proxyDomain} onChange={e => setProxyDomain(e.target.value)} /><input placeholder="Caddy IP for DNS records" value={caddyTargetIp} onChange={e => setCaddyTargetIp(e.target.value)} /></div><label className="checkToggle"><input type="checkbox" checked={proxyOnlyNeedsWork} onChange={e => setProxyOnlyNeedsWork(e.target.checked)} /> Show only services needing proxy/DNS attention</label><div className="formActions"><button type="button" className="secondary" onClick={() => void copyText('Caddyfile', caddyPlan)}>Copy Caddyfile</button><button type="button" className="secondary" onClick={() => void copyText('DNS plan', dnsPlan)}>Copy DNS plan</button></div>{copyStatus && <p className="copyStatus">{copyStatus}</p>}</section><section className="panel"><div className="panelHeader"><h2>Plan Summary</h2><span>{proxyPlanItems.length} services</span></div><p className="muted">Golden path: DNS points clean names at Caddy. Caddy terminates trusted HTTPS and proxies to the weird internal IP/port.</p><div className="previewStats"><span>{proxyPlanItems.filter(item => item.target).length} routable</span><span>{proxyPlanItems.filter(item => item.warnings.length).length} warnings</span><span>{services.filter(service => service.url?.startsWith('http://')).length} plain HTTP</span></div></section></section>}
+    {activeView === 'proxy' && <section className="gridTwo"><section className="panel form"><h2>Proxy / DNS Plan</h2><p className="muted">Preview-only for now. This turns inventory into clean hostnames, Caddy reverse-proxy blocks, and DNS records. Nothing is applied automatically.</p><div className="row"><input placeholder="Base domain" value={proxyDomain} onChange={e => setProxyDomain(e.target.value)} /><input placeholder="Caddy IP for DNS records" value={caddyTargetIp} onChange={e => { setCaddyTargetIp(e.target.value); setDnsResults([]); }} /></div><label className="checkToggle"><input type="checkbox" checked={proxyOnlyNeedsWork} onChange={e => setProxyOnlyNeedsWork(e.target.checked)} /> Show only services needing proxy/DNS attention</label><div className="formActions"><button type="button" className="secondary" onClick={() => void copyText('Caddyfile', caddyPlan)}>Copy Caddyfile</button><button type="button" className="secondary" onClick={() => void copyText('DNS plan', dnsPlan)}>Copy DNS plan</button><button type="button" disabled={busy === 'verify-dns'} onClick={() => void verifyDnsPlan()}>{busy === 'verify-dns' ? 'Checking DNS...' : 'Verify DNS'}</button></div>{copyStatus && <p className="copyStatus">{copyStatus}</p>}</section><section className="panel"><div className="panelHeader"><h2>Plan Summary</h2><span>{proxyPlanItems.length} services</span></div><p className="muted">Golden path: DNS points clean names at Caddy. Caddy terminates trusted HTTPS and proxies to the weird internal IP/port.</p><div className="previewStats"><span>{proxyPlanItems.filter(item => item.target).length} routable</span><span>{proxyPlanItems.filter(item => item.warnings.length).length} warnings</span><span>{services.filter(service => service.url?.startsWith('http://')).length} plain HTTP</span></div>{dnsResults.length > 0 && <div className="dnsResultList">{dnsResults.map(result => <div className="dnsResult" key={result.hostname}><span className={result.status === 'ok' ? 'transport https' : result.status === 'observed' ? 'transport pending' : result.status === 'drift' ? 'transport tlsWarn' : 'transport http'}>{result.status}</span><strong>{result.hostname}</strong><p>{result.addresses.length ? result.addresses.join(', ') : result.error || 'No A record found'}{result.expectedIp ? ` · expected ${result.expectedIp}` : ''}</p></div>)}</div>}</section></section>}
 
     {activeView === 'proxy' && <section className="panel"><div className="panelHeader"><h2>Service Routes</h2><span>review before applying</span></div><div className="checkList">{proxyPlanItems.map(item => <article className="checkCard" key={item.service.id}><div><div className="cardTitle"><strong>{item.hostname}</strong><span className={item.target ? 'transport pending' : 'transport http'}>{item.target ? 'route planned' : 'needs target'}</span></div><span>{item.service.name} · {item.service.host_name || 'No device'} · {item.target?.upstream || 'No URL/port target'}</span>{item.warnings.length > 0 && <div className="serviceChips">{item.warnings.map(warning => <span className="transport tlsWarn" key={warning}>{warning}</span>)}</div>}</div><div className="manageActions"><button className="secondary small" onClick={() => showService(item.service.id)}>Open service</button>{adminControls && <button className="small" onClick={() => editService(item.service)}>Edit source</button>}</div></article>)}{proxyPlanItems.length === 0 && <div className="emptyState"><strong>No proxy/DNS work found.</strong><p>Turn off the filter to generate config for every service.</p></div>}</div></section>}
 

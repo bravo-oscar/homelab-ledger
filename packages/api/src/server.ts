@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { resolve4 } from 'node:dns/promises';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -16,6 +17,8 @@ const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
 
 type ImportInput = { csv?: string };
+
+type DnsVerifyInput = { records?: Array<{ hostname?: string; expectedIp?: string }> };
 
 type HostInput = {
   name?: string;
@@ -128,6 +131,29 @@ app.get('/api/export', async (_request, reply) => {
   reply.header('content-type', 'application/json');
   reply.header('content-disposition', `attachment; filename="homelab-ledger-export-${exportedAt.slice(0, 10)}.json"`);
   return data;
+});
+
+app.post<{ Body: DnsVerifyInput }>('/api/dns/verify', async (request) => {
+  const records = request.body.records ?? [];
+  if (!Array.isArray(records)) throw new Error('records must be an array');
+  const uniqueRecords = new Map<string, string>();
+  for (const record of records) {
+    const hostname = record.hostname?.trim().toLowerCase();
+    if (!hostname) continue;
+    uniqueRecords.set(hostname, record.expectedIp?.trim() || '');
+  }
+
+  const results = [];
+  for (const [hostname, expectedIp] of uniqueRecords) {
+    try {
+      const addresses = await resolve4(hostname);
+      const matches = Boolean(expectedIp && addresses.includes(expectedIp));
+      results.push({ hostname, expectedIp, addresses, status: expectedIp ? matches ? 'ok' : 'drift' : 'observed' });
+    } catch (error) {
+      results.push({ hostname, expectedIp, addresses: [], status: 'missing', error: error instanceof Error ? error.message : 'DNS lookup failed' });
+    }
+  }
+  return { checked: results.length, results };
 });
 
 app.get('/api/summary', async () => {
