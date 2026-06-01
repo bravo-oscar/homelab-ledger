@@ -33,6 +33,10 @@ button.danger { background: #ff6868; color: #210707; box-shadow: 0 12px 35px rgb
 .riskList { display: grid; gap: 10px; }
 .riskItem { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; border: 1px solid rgba(255,255,255,.08); background: rgba(3,8,20,.42); border-radius: 16px; padding: 12px; color: #e8ecf8; box-shadow: none; }
 .incidentFilters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.actionList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.actionCard { width: 100%; display: grid; gap: 8px; align-items: start; text-align: left; border: 1px solid rgba(255,255,255,.1); background: rgba(3,8,20,.45); border-radius: 18px; padding: 14px; color: #e8ecf8; box-shadow: none; }
+.actionCard p { margin: 0; color: #b9c5dc; font-weight: 500; }
+.actionCard em { color: #8dc8ff; font-style: normal; font-weight: 800; }
 .ticketList { display: grid; gap: 14px; }
 .ticket { border: 1px solid rgba(255,255,255,.1); background: rgba(3,8,20,.52); border-radius: 18px; padding: 16px; }
 .ticketTop { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
@@ -181,3 +185,9 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .dnsResult { border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(3,8,20,.45); padding: 10px; display: grid; gap: 5px; }
 .dnsResult strong { word-break: break-all; }
 .dnsResult p { margin: 0; color: #9fb4d8; font-size: .88rem; word-break: break-word; }
+
+.stepList { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.stepList div { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.42); padding: 12px; }
+.stepList p { margin: 6px 0 0; color: #9fb4d8; }
+
+@media (max-width: 850px) { .actionList, .stepList { grid-template-columns: 1fr; } }
