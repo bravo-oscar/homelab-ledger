@@ -4,7 +4,7 @@ import net from 'node:net';
 import { db } from './db.js';
 
 type CheckKind = 'http' | 'tcp' | 'smtp';
-type CheckRow = { id: number; service_id: number; kind: CheckKind; target: string; service_name: string };
+type CheckRow = { id: number; service_id: number; kind: CheckKind; target: string; service_name: string; tls_mode: string; desired_hostname?: string };
 type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
 type ParsedSocketTarget = { host: string; port: number };
 
@@ -23,10 +23,10 @@ function socketTargetForService(service: { url?: string | null; port?: number | 
 
 export function syncUrlChecks() {
   const services = db.prepare(`
-    SELECT services.id, services.kind, services.url, services.port, hosts.ip_address AS host_ip, hosts.hostname
+    SELECT services.id, services.kind, services.url, services.port, services.desired_hostname, services.proxy_mode, hosts.ip_address AS host_ip, hosts.hostname
     FROM services
     LEFT JOIN hosts ON hosts.id = services.host_id
-  `).all() as Array<{ id: number; kind: string; url?: string; port?: number; host_ip?: string; hostname?: string }>;
+  `).all() as Array<{ id: number; kind: string; url?: string; port?: number; desired_hostname?: string; proxy_mode?: string; host_ip?: string; hostname?: string }>;
 
   const existing = db.prepare('SELECT service_id, kind, target FROM checks').all() as Array<{ service_id: number; kind: string; target: string }>;
   const existingKeys = new Set(existing.map(check => `${check.service_id}:${check.kind}:${check.target}`));
@@ -37,6 +37,16 @@ export function syncUrlChecks() {
 
   let created = 0;
   for (const service of services) {
+    if (service.desired_hostname?.trim() && service.proxy_mode !== 'none') {
+      const routeTarget = `https://${service.desired_hostname.trim()}`;
+      const key = `${service.id}:http:${routeTarget}`;
+      if (!existingKeys.has(key)) {
+        insertCheck.run(service.id, 'http', routeTarget);
+        existingKeys.add(key);
+        created += 1;
+      }
+    }
+
     if (service.url && /^https?:\/\//i.test(service.url)) {
       const key = `${service.id}:http:${service.url}`;
       if (!existingKeys.has(key)) {
@@ -175,6 +185,15 @@ function worstStatus(statuses: string[]) {
   return 'unknown';
 }
 
+function isRouteCheck(target: string, desiredHostname?: string) {
+  if (!desiredHostname?.trim()) return false;
+  try {
+    return new URL(target).hostname.toLowerCase() === desiredHostname.trim().toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 async function runSingleCheck(check: CheckRow) {
   const started = Date.now();
   try {
@@ -183,12 +202,13 @@ async function runSingleCheck(check: CheckRow) {
       const latency = Date.now() - started;
       const reachable = response.statusCode >= 200 && response.statusCode < 400;
       const secure = response.protocol === 'https' && response.tlsValid === true;
-      const status = reachable && secure ? 'healthy' : reachable ? 'degraded' : 'down';
+      const expectedSelfSigned = response.tlsValid === false && check.tls_mode === 'upstream_self_signed' && !isRouteCheck(check.target, check.desired_hostname);
+      const status = reachable && (secure || expectedSelfSigned) ? 'healthy' : reachable ? 'degraded' : 'down';
       const expiryNote = response.certExpires ? ` · CERT_EXPIRES=${response.certExpires}` : '';
       const securityNote = response.protocol === 'http'
         ? 'INSECURE_HTTP'
         : response.tlsValid === false
-          ? `TLS_INVALID: ${response.tlsError}${expiryNote}`
+          ? expectedSelfSigned ? `TLS_INVALID_EXPECTED: ${response.tlsError}${expiryNote}` : `TLS_INVALID: ${response.tlsError}${expiryNote}`
           : `TLS_VALID${expiryNote}`;
       const message = `HTTP ${response.statusCode} ${response.statusMessage} · ${securityNote}`;
       return recordResult(check, status, message, latency);
@@ -209,7 +229,7 @@ export async function runChecks() {
   syncUrlChecks();
 
   const checks = db.prepare(`
-    SELECT checks.*, services.name AS service_name
+    SELECT checks.*, services.name AS service_name, services.tls_mode, services.desired_hostname
     FROM checks
     JOIN services ON services.id = checks.service_id
     WHERE checks.enabled = 1 AND checks.kind IN ('http', 'tcp', 'smtp')
