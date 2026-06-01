@@ -143,3 +143,15 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
   .navIsCollapsed .sideBrand div, .navIsCollapsed .navText { display: grid; }
   .navToggle { display: none; }
 }
+
+.fileDrop {
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+  border-radius: 14px;
+  padding: 14px;
+  background: rgba(15, 23, 42, 0.28);
+  display: grid;
+  gap: 8px;
+  color: #cbd5e1;
+}
+.fileDrop span { font-weight: 700; color: #f8fafc; }
+.fileDrop input { padding: 8px 0; }
