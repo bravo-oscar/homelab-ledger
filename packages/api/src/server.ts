@@ -81,6 +81,13 @@ type ServiceInput = {
   snapshot_policy?: string;
   rollback_plan?: string;
   runbook?: string;
+  desired_hostname?: string;
+  exposure?: string;
+  proxy_mode?: string;
+  tls_mode?: string;
+  target_scheme?: string;
+  target_host?: string;
+  target_port?: number | null;
   notes?: string;
 };
 
@@ -251,8 +258,8 @@ app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
   const name = requiredString(body.name, 'name');
   const url = body.url?.trim() || null;
   const result = db.prepare(`
-    INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, desired_hostname, exposure, proxy_mode, tls_mode, target_scheme, target_host, target_port, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     body.host_id || null,
     name,
@@ -265,6 +272,13 @@ app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
     body.snapshot_policy?.trim() || '',
     body.rollback_plan?.trim() || '',
     body.runbook?.trim() || '',
+    body.desired_hostname?.trim() || '',
+    body.exposure?.trim() || 'lan',
+    body.proxy_mode?.trim() || 'caddy',
+    body.tls_mode?.trim() || 'caddy_public_cert',
+    body.target_scheme?.trim() || '',
+    body.target_host?.trim() || '',
+    body.target_port || null,
     body.notes?.trim() || ''
   );
 
@@ -285,7 +299,7 @@ app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', asy
   const name = requiredString(body.name, 'name');
   db.prepare(`
     UPDATE services
-    SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, backup_method = ?, snapshot_policy = ?, rollback_plan = ?, runbook = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+    SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, backup_method = ?, snapshot_policy = ?, rollback_plan = ?, runbook = ?, desired_hostname = ?, exposure = ?, proxy_mode = ?, tls_mode = ?, target_scheme = ?, target_host = ?, target_port = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
   `).run(
     body.host_id || null,
@@ -299,6 +313,13 @@ app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', asy
     body.snapshot_policy?.trim() || '',
     body.rollback_plan?.trim() || '',
     body.runbook?.trim() || '',
+    body.desired_hostname?.trim() || '',
+    body.exposure?.trim() || 'lan',
+    body.proxy_mode?.trim() || 'caddy',
+    body.tls_mode?.trim() || 'caddy_public_cert',
+    body.target_scheme?.trim() || '',
+    body.target_host?.trim() || '',
+    body.target_port || null,
     body.notes?.trim() || '',
     id
   );

@@ -101,6 +101,7 @@ textarea { min-height: 78px; resize: vertical; }
 .transport.tlsWarn { background: rgba(255,206,100,0.18); color: #ffce64; }
 .transport.pending { background: rgba(159,180,216,0.16); color: #b9c5dc; }
 .checkMessage { margin: 8px 0 0; color: #b9c5dc; font-size: .88rem; }
+.routeIntent { margin: 8px 0; color: #dbeafe; font-size: .88rem; font-weight: 700; }
 .badgeRow, .serviceChips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .serviceChips { margin: 8px 0 0; }
 .serviceChips .status { text-transform: none; border: 0; box-shadow: none; cursor: pointer; margin: 0; }
@@ -159,6 +160,16 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 }
 .fileDrop span { font-weight: 700; color: #f8fafc; }
 .fileDrop input { padding: 8px 0; }
+.formSubhead { border-top: 1px solid rgba(255,255,255,.08); padding-top: 12px; display: grid; gap: 3px; }
+.formSubhead span { color: #9fb4d8; font-size: .9rem; }
+
+.ticketGroupGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ticketGroup { border: 1px solid rgba(255,255,255,.1); border-radius: 18px; background: rgba(3,8,20,.42); padding: 14px; display: grid; gap: 8px; }
+.ticketGroup h3 { margin: 0; }
+.ticketGroup > span { color: #9fb4d8; }
+.ticketMini { width: 100%; border-radius: 14px; padding: 10px; background: rgba(141,200,255,.08); color: #e8ecf8; box-shadow: none; text-align: left; display: grid; gap: 4px; }
+.ticketMini p { margin: 0; color: #b9c5dc; }
+.ticketMini em { color: #8dc8ff; font-style: normal; font-size: .82rem; font-weight: 800; }
 
 .configPreview {
   min-height: 260px;
@@ -190,4 +201,4 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .stepList div { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.42); padding: 12px; }
 .stepList p { margin: 6px 0 0; color: #9fb4d8; }
 
-@media (max-width: 850px) { .actionList, .stepList { grid-template-columns: 1fr; } }
+@media (max-width: 850px) { .actionList, .stepList, .ticketGroupGrid { grid-template-columns: 1fr; } }
