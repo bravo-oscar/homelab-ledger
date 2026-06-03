@@ -113,6 +113,36 @@ export function migrate() {
       review_after_days INTEGER NOT NULL DEFAULT 30,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS backup_sources (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      kind TEXT NOT NULL DEFAULT 'unknown',
+      endpoint TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'unknown',
+      last_synced_at TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS backup_artifacts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source_id INTEGER NOT NULL REFERENCES backup_sources(id) ON DELETE CASCADE,
+      service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+      external_id TEXT NOT NULL,
+      workload_ref TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'backup',
+      status TEXT NOT NULL DEFAULT 'available',
+      backup_started_at TEXT,
+      backup_finished_at TEXT,
+      size_bytes INTEGER,
+      verified_at TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(source_id, external_id)
+    );
   `);
 
   const hostColumns = db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }> ;

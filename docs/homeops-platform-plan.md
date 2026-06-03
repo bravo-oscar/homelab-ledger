@@ -234,12 +234,15 @@ Ledger should keep pressing on restore readiness:
 
 Connectors later:
 
-- Proxmox Backup Server
+- Proxmox VE backup jobs and task history
+- Proxmox Backup Server datastore snapshots and verify jobs
 - Proxmox snapshots
 - TrueNAS/UGREEN/NAS snapshots
 - pfSense config backups
 - Caddy config snapshots
 - Git repo config backups
+
+Detailed current plan: `docs/proxmox-pbs-backup-plan.md`.
 
 Golden feature: **Restore Card** per service/device:
 

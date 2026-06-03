@@ -18,6 +18,10 @@ type DiscoveryScanResult = { scanned: string; found: number; candidates: Discove
 type ImportPreviewItem = { rowNumber: number; type: 'device' | 'service'; name: string; action: 'create' | 'update' | 'skip'; warnings: string[] };
 type ImportPreview = { rows: number; devices: number; services: number; creates: number; updates: number; skips: number; warnings: string[]; items: ImportPreviewItem[] };
 type DnsVerifyResult = { hostname: string; expectedIp: string; addresses: string[]; status: 'ok' | 'drift' | 'missing' | 'observed'; error?: string };
+type ProxmoxWorkload = { id?: string; type?: string; node?: string; vmid?: number; name?: string; status?: string; cpu?: number; maxcpu?: number; mem?: number; maxmem?: number; disk?: number; maxdisk?: number; uptime?: number; tier?: string };
+type ProxmoxStorage = { storage?: string; node?: string; type?: string; active?: number; enabled?: number; used?: number; total?: number; usage?: number | null };
+type ProxmoxNode = { node: string; summary?: Record<string, unknown>; status?: Record<string, unknown> | null; storage: ProxmoxStorage[]; failedBackupTasks: Array<Record<string, unknown>>; errors: string[] };
+type ProxmoxDashboard = { configured: boolean; datastore?: string; version?: Record<string, unknown> | null; pbsStatus?: Record<string, unknown> | null; nodes?: ProxmoxNode[]; workloads?: ProxmoxWorkload[]; backupJobs?: Array<Record<string, unknown>>; risk?: { stoppedCritical?: ProxmoxWorkload[]; failedBackupTasks?: Array<Record<string, unknown>>; storagePressure?: ProxmoxStorage[] }; errors?: string[] };
 
 const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', parent_host_id: '', notes: '' };
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', desired_hostname: '', exposure: 'lan', proxy_mode: 'caddy', tls_mode: 'caddy_public_cert', target_scheme: '', target_host: '', target_port: '', notes: '' };
@@ -79,6 +83,20 @@ function transportBadge(service: Service) {
 
 function recoveryStatus(point: RecoveryPoint) {
   return point.freshness_status || point.status;
+}
+
+function formatBytes(value?: number | null) {
+  if (!value || value <= 0) return '-';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let current = value;
+  let unit = 0;
+  while (current >= 1024 && unit < units.length - 1) { current /= 1024; unit += 1; }
+  return `${current.toFixed(current >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatPercent(value?: number | null) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return '-';
+  return `${Math.round(value * 100)}%`;
 }
 
 function hostHealth(host: Host, services: Service[]) {
@@ -144,6 +162,7 @@ function App() {
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
   const [recoveryPoints, setRecoveryPoints] = useState<RecoveryPoint[]>([]);
   const [blastRadius, setBlastRadius] = useState<BlastRadius[]>([]);
+  const [proxmox, setProxmox] = useState<ProxmoxDashboard | null>(null);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
@@ -170,7 +189,7 @@ function App() {
   const [incidentFilter, setIncidentFilter] = useState('open');
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
-  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'proxy' | 'import' | 'incidents' | 'admin'>('dashboard');
+  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'infrastructure' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'proxy' | 'import' | 'incidents' | 'admin'>('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [adminControls, setAdminControls] = useState(false);
   const [proxyDomain, setProxyDomain] = useState('sambo.pw');
@@ -189,10 +208,10 @@ function App() {
   async function load() {
     setError(null);
     try {
-      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, blastData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius')
+      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, blastData, proxmoxData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard')
       ]);
-      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBlastRadius(blastData);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBlastRadius(blastData); setProxmox(proxmoxData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
 
@@ -612,7 +631,7 @@ function App() {
   ].filter((item): item is { level: string; title: string; detail: string; action: string; onClick: () => void } => Boolean(item)).slice(0, 4);
 
   const navGroups = [
-    { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'review' as const, label: 'Review Queue', icon: '◇' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
+    { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'infrastructure' as const, label: 'Infrastructure', icon: '▣' }, { view: 'review' as const, label: 'Review Queue', icon: '◇' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
     { label: 'Inventory', items: [{ view: 'inventory' as const, label: 'Devices & Services', icon: '▦' }, { view: 'admin' as const, label: 'Add / Edit', icon: '+', admin: true }, { view: 'import' as const, label: 'Bulk Import', icon: '⇪', admin: true }, { view: 'discovery' as const, label: 'Discovery', icon: '⌕', admin: true }] },
     { label: 'Operations', items: [{ view: 'monitoring' as const, label: 'Monitoring', icon: '◉' }, { view: 'proxy' as const, label: 'Proxy / DNS', icon: '⇥' }, { view: 'relationships' as const, label: 'Relationships', icon: '⇄' }, { view: 'recovery' as const, label: 'Recovery', icon: '↺' }] }
   ];
@@ -642,6 +661,15 @@ function App() {
     {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) setActiveView('recovery'); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
 
     {activeView === 'dashboard' && adminControls && <section className="panel"><div className="panelHeader"><h2>Admin Quick Actions</h2><span>common moves</span></div><div className="quickActions"><button onClick={() => openAdminForNew('device')}>Add device</button><button className="secondary" onClick={() => openAdminForNew('service')}>Add service</button><button className="secondary" onClick={() => setActiveView('import')}>Bulk import</button><button className="secondary" onClick={() => setActiveView('discovery')}>Run discovery</button><button className="secondary" onClick={() => setActiveView('relationships')}>Map dependencies</button><button className="secondary" onClick={() => setActiveView('recovery')}>Add recovery point</button></div></section>}
+
+
+    {activeView === 'infrastructure' && <section className="panel"><div className="panelHeader"><h2>Proxmox Core</h2><span>{proxmox?.configured ? 'read-only connector' : 'not configured'}</span></div>{proxmox?.configured ? <><div className="quickActions"><button className="secondary" onClick={() => void load()}>Refresh</button><button className="secondary" onClick={() => setActiveView('recovery')}>{proxmox.risk?.failedBackupTasks?.length ?? 0} failed backup tasks</button><button className="secondary" onClick={() => setActiveView('inventory')}>{proxmox.workloads?.length ?? 0} workloads</button><button className="secondary">Datastore {proxmox.datastore ?? 'unknown'}</button></div>{proxmox.errors?.length ? <div className="warningBox"><strong>Connector warnings</strong>{proxmox.errors.map(error => <p key={error}>{error}</p>)}</div> : null}</> : <div className="emptyState"><strong>Proxmox connector is waiting on deployment env vars.</strong><p>Add PVE/PBS URLs and API tokens to the Ledger service environment, then restart the service.</p></div>}</section>}
+
+    {activeView === 'infrastructure' && proxmox?.configured && <section className="gridTwo"><section className="panel"><div className="panelHeader"><h2>Nodes</h2><span>{proxmox.nodes?.length ?? 0} total</span></div><div className="checkList">{proxmox.nodes?.map(node => { const status = node.status ?? {}; const cpu = typeof status.cpu === 'number' ? status.cpu : typeof node.summary?.cpu === 'number' ? node.summary.cpu : null; const memory = status.memory as { used?: number; total?: number } | undefined; return <article className="checkCard" key={node.node}><div><div className="cardTitle"><strong>{node.node}</strong><span className={statusClass(String(node.summary?.status ?? 'unknown'))}>{String(node.summary?.status ?? 'unknown')}</span></div><span>CPU {formatPercent(cpu)} · RAM {formatBytes(memory?.used)} / {formatBytes(memory?.total)}</span><span>{node.storage.length} storage entries · {node.failedBackupTasks.length} failed backup task(s)</span>{node.errors.length > 0 && <p className="checkMessage">{node.errors.join(' · ')}</p>}</div></article>; })}</div></section><section className="panel"><div className="panelHeader"><h2>Storage Pressure</h2><span>{proxmox.risk?.storagePressure?.length ?? 0} hot</span></div><div className="checkList">{(proxmox.nodes ?? []).flatMap(node => node.storage).map(storage => <article className="checkCard" key={`${storage.node}-${storage.storage}`}><div><div className="cardTitle"><strong>{storage.node} / {storage.storage}</strong><span className={typeof storage.usage === 'number' && storage.usage >= 0.85 ? 'status degraded' : 'status healthy'}>{formatPercent(storage.usage)}</span></div><span>{storage.type} · {formatBytes(storage.used)} / {formatBytes(storage.total)}</span><span>{storage.enabled ? 'enabled' : 'disabled'} · {storage.active ? 'active' : 'inactive'}</span></div></article>)}</div></section></section>}
+
+    {activeView === 'infrastructure' && proxmox?.configured && <section className="panel"><div className="panelHeader"><h2>VM/LXC Workloads</h2><span>{proxmox.workloads?.length ?? 0} total</span></div><div className="checkList">{proxmox.workloads?.map(workload => <article className="checkCard" key={`${workload.type}-${workload.vmid}`}><div><div className="cardTitle"><strong>{workload.vmid} · {workload.name || workload.id}</strong><span className={statusClass(workload.status === 'running' ? 'healthy' : workload.tier === 'tier0' || workload.tier === 'tier1' ? 'degraded' : 'unknown')}>{workload.status ?? 'unknown'}</span></div><span>{workload.type} · {workload.node} · {workload.tier}</span><span>CPU {formatPercent(workload.cpu)} · RAM {formatBytes(workload.mem)} / {formatBytes(workload.maxmem)} · Disk {formatBytes(workload.disk)} / {formatBytes(workload.maxdisk)}</span></div></article>)}</div></section>}
+
+    {activeView === 'infrastructure' && proxmox?.configured && <section className="gridTwo"><section className="panel"><div className="panelHeader"><h2>Backup Jobs</h2><span>{proxmox.backupJobs?.length ?? 0} configured</span></div><div className="checkList">{proxmox.backupJobs?.map((job, index) => <article className="checkCard" key={String(job.id ?? index)}><div><div className="cardTitle"><strong>{String(job.id ?? 'backup job')}</strong><span className="transport pending">{String(job.enabled ?? 'unknown')}</span></div><span>storage {String(job.storage ?? 'unknown')} · schedule {String(job.schedule ?? 'manual/unknown')}</span><span>{String(job.vmid ?? job.all ?? 'scope unknown')}</span></div></article>)}</div></section><section className="panel"><div className="panelHeader"><h2>Critical Risks</h2><span>{(proxmox.risk?.stoppedCritical?.length ?? 0) + (proxmox.risk?.failedBackupTasks?.length ?? 0)} visible</span></div><div className="checkList">{proxmox.risk?.stoppedCritical?.map(workload => <article className="checkCard" key={`stopped-${workload.vmid}`}><div><div className="cardTitle"><strong>{workload.vmid} · {workload.name}</strong><span className="status degraded">stopped</span></div><span>{workload.tier} critical workload is not running.</span></div></article>)}{proxmox.risk?.failedBackupTasks?.slice(0, 10).map((task, index) => <article className="checkCard" key={String(task.upid ?? index)}><div><div className="cardTitle"><strong>{String(task.type ?? 'task')}</strong><span className="status down">{String(task.status ?? 'failed')}</span></div><span>{String(task.node ?? '')} · {String(task.user ?? '')}</span></div></article>)}</div></section></section>}
 
 
     {activeView === 'proxy' && <section className="gridTwo"><section className="panel form"><h2>Proxy / DNS Plan</h2><p className="muted">Preview-only for now. This turns inventory into clean hostnames, Caddy reverse-proxy blocks, and DNS records. Nothing is applied automatically.</p><div className="row"><input placeholder="Base domain" value={proxyDomain} onChange={e => setProxyDomain(e.target.value)} /><input placeholder="Caddy IP for DNS records" value={caddyTargetIp} onChange={e => { setCaddyTargetIp(e.target.value); setDnsResults([]); }} /></div><label className="checkToggle"><input type="checkbox" checked={proxyOnlyNeedsWork} onChange={e => setProxyOnlyNeedsWork(e.target.checked)} /> Show only services needing proxy/DNS attention</label><div className="formActions"><button type="button" className="secondary" onClick={() => void copyText('Caddyfile', caddyPlan)}>Copy Caddyfile</button><button type="button" className="secondary" onClick={() => void copyText('DNS plan', dnsPlan)}>Copy DNS plan</button><button type="button" disabled={busy === 'verify-dns'} onClick={() => void verifyDnsPlan()}>{busy === 'verify-dns' ? 'Checking DNS...' : 'Verify DNS'}</button></div>{copyStatus && <p className="copyStatus">{copyStatus}</p>}</section><section className="panel"><div className="panelHeader"><h2>Plan Summary</h2><span>{proxyPlanItems.length} services</span></div><p className="muted">Golden path: DNS points clean names at Caddy. Caddy terminates trusted HTTPS and proxies to the weird internal IP/port.</p><div className="previewStats"><span>{proxyPlanItems.filter(item => item.target).length} routable</span><span>{proxyPlanItems.filter(item => item.warnings.length).length} warnings</span><span>{services.filter(service => service.url?.startsWith('http://')).length} plain HTTP</span></div>{dnsResults.length > 0 && <div className="dnsResultList">{dnsResults.map(result => <div className="dnsResult" key={result.hostname}><span className={result.status === 'ok' ? 'transport https' : result.status === 'observed' ? 'transport pending' : result.status === 'drift' ? 'transport tlsWarn' : 'transport http'}>{result.status}</span><strong>{result.hostname}</strong><p>{result.addresses.length ? result.addresses.join(', ') : result.error || 'No A record found'}{result.expectedIp ? ` · expected ${result.expectedIp}` : ''}</p></div>)}</div>}</section></section>}

@@ -9,6 +9,7 @@ import { db, migrate, seed } from './db.js';
 import { runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 import { scanCidr } from './discoveryScanner.js';
 import { importInventoryCsv, importTemplate, previewInventoryCsv } from './importer.js';
+import { getProxmoxDashboard } from './proxmoxClient.js';
 
 migrate();
 seed();
@@ -40,6 +41,29 @@ type RecoveryPointInput = {
   notes?: string;
   verified_at?: string;
   review_after_days?: number | null;
+};
+
+type BackupSourceInput = {
+  name?: string;
+  kind?: string;
+  endpoint?: string;
+  status?: string;
+  last_synced_at?: string | null;
+  notes?: string;
+};
+
+type BackupArtifactInput = {
+  source_id?: number;
+  service_id?: number | null;
+  external_id?: string;
+  workload_ref?: string;
+  kind?: string;
+  status?: string;
+  backup_started_at?: string | null;
+  backup_finished_at?: string | null;
+  size_bytes?: number | null;
+  verified_at?: string | null;
+  notes?: string;
 };
 
 type DependencyInput = {
@@ -106,6 +130,8 @@ app.setErrorHandler((error, _request, reply) => {
 
 app.get('/health', async () => ({ ok: true, service: 'homelab-ledger-api' }));
 
+app.get('/api/proxmox/dashboard', async () => getProxmoxDashboard());
+
 
 app.get('/api/import/template.csv', async (_request, reply) => {
   reply.header('content-type', 'text/csv; charset=utf-8');
@@ -133,7 +159,10 @@ app.get('/api/export', async (_request, reply) => {
     discoveryCandidates: db.prepare('SELECT * FROM discovery_candidates ORDER BY id').all(),
     checks: db.prepare('SELECT * FROM checks ORDER BY id').all(),
     dependencies: db.prepare('SELECT * FROM dependencies ORDER BY id').all(),
-    incidents: db.prepare('SELECT * FROM incidents ORDER BY id').all()
+    incidents: db.prepare('SELECT * FROM incidents ORDER BY id').all(),
+    recoveryPoints: db.prepare('SELECT * FROM recovery_points ORDER BY id').all(),
+    backupSources: db.prepare('SELECT * FROM backup_sources ORDER BY id').all(),
+    backupArtifacts: db.prepare('SELECT * FROM backup_artifacts ORDER BY id').all()
   };
   reply.header('content-type', 'application/json');
   reply.header('content-disposition', `attachment; filename="homelab-ledger-export-${exportedAt.slice(0, 10)}.json"`);
@@ -373,6 +402,21 @@ app.get('/api/risks', async () => {
   for (const point of staleRecovery) {
     risks.push({ serviceId: point.service_id ?? null, level: point.status === 'failed' ? 'down' : 'degraded', message: `${point.service_name ?? 'Manual recovery point'}: ${point.label} needs recovery verification (${point.age_days}d old / ${point.review_after_days}d policy)` });
   }
+
+  const staleArtifacts = db.prepare(`
+    SELECT backup_artifacts.*, services.id AS service_id, services.name AS service_name, backup_sources.name AS source_name,
+      CAST(julianday('now') - julianday(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS INTEGER) AS age_days
+    FROM backup_artifacts
+    JOIN backup_sources ON backup_sources.id = backup_artifacts.source_id
+    LEFT JOIN services ON services.id = backup_artifacts.service_id
+    WHERE backup_artifacts.status IN ('failed', 'stale')
+      OR datetime(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at), '+30 days') < datetime('now')
+    ORDER BY COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at) ASC
+    LIMIT 25
+  `).all() as Array<{ service_id?: number; service_name?: string; source_name: string; external_id: string; status: string; age_days: number }>;
+  for (const artifact of staleArtifacts) {
+    risks.push({ serviceId: artifact.service_id ?? null, level: artifact.status === 'failed' ? 'down' : 'degraded', message: `${artifact.service_name ?? artifact.source_name}: backup artifact ${artifact.external_id} needs review (${artifact.age_days}d old)` });
+  }
   return risks;
 });
 
@@ -423,6 +467,102 @@ app.post<{ Params: { id: string } }>('/api/recovery-points/:id/verify', async (r
 app.delete<{ Params: { id: string } }>('/api/recovery-points/:id', async (request) => {
   db.prepare('DELETE FROM recovery_points WHERE id = ?').run(Number(request.params.id));
   return { ok: true };
+});
+
+app.get('/api/backup-sources', async () => {
+  return db.prepare(`
+    SELECT backup_sources.*,
+      COUNT(backup_artifacts.id) AS artifact_count,
+      MAX(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS latest_artifact_at
+    FROM backup_sources
+    LEFT JOIN backup_artifacts ON backup_artifacts.source_id = backup_sources.id
+    GROUP BY backup_sources.id
+    ORDER BY backup_sources.name
+  `).all();
+});
+
+app.post<{ Body: BackupSourceInput }>('/api/backup-sources', async (request, reply) => {
+  const body = request.body;
+  const name = requiredString(body.name, 'name');
+  const result = db.prepare(`
+    INSERT INTO backup_sources (name, kind, endpoint, status, last_synced_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(name) DO UPDATE SET
+      kind = excluded.kind,
+      endpoint = excluded.endpoint,
+      status = excluded.status,
+      last_synced_at = excluded.last_synced_at,
+      notes = excluded.notes,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(
+    name,
+    body.kind?.trim() || 'unknown',
+    body.endpoint?.trim() || '',
+    body.status?.trim() || 'unknown',
+    body.last_synced_at?.trim() || null,
+    body.notes?.trim() || ''
+  );
+  reply.status(201);
+  return db.prepare('SELECT * FROM backup_sources WHERE id = ?').get(result.lastInsertRowid)
+    ?? db.prepare('SELECT * FROM backup_sources WHERE name = ?').get(name);
+});
+
+app.get('/api/backup-artifacts', async () => {
+  return db.prepare(`
+    SELECT backup_artifacts.*, backup_sources.name AS source_name, services.name AS service_name,
+      CAST(julianday('now') - julianday(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS INTEGER) AS age_days
+    FROM backup_artifacts
+    JOIN backup_sources ON backup_sources.id = backup_artifacts.source_id
+    LEFT JOIN services ON services.id = backup_artifacts.service_id
+    ORDER BY COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at) DESC
+    LIMIT 200
+  `).all();
+});
+
+app.post<{ Body: BackupArtifactInput }>('/api/backup-artifacts', async (request, reply) => {
+  const body = request.body;
+  if (!body.source_id) throw new Error('source_id is required');
+  const externalId = requiredString(body.external_id, 'external_id');
+  const result = db.prepare(`
+    INSERT INTO backup_artifacts (source_id, service_id, external_id, workload_ref, kind, status, backup_started_at, backup_finished_at, size_bytes, verified_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(source_id, external_id) DO UPDATE SET
+      service_id = excluded.service_id,
+      workload_ref = excluded.workload_ref,
+      kind = excluded.kind,
+      status = excluded.status,
+      backup_started_at = excluded.backup_started_at,
+      backup_finished_at = excluded.backup_finished_at,
+      size_bytes = excluded.size_bytes,
+      verified_at = excluded.verified_at,
+      notes = excluded.notes,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(
+    body.source_id,
+    body.service_id || null,
+    externalId,
+    body.workload_ref?.trim() || '',
+    body.kind?.trim() || 'backup',
+    body.status?.trim() || 'available',
+    body.backup_started_at?.trim() || null,
+    body.backup_finished_at?.trim() || null,
+    body.size_bytes || null,
+    body.verified_at?.trim() || null,
+    body.notes?.trim() || ''
+  );
+  reply.status(201);
+  return db.prepare('SELECT * FROM backup_artifacts WHERE id = ?').get(result.lastInsertRowid)
+    ?? db.prepare('SELECT * FROM backup_artifacts WHERE source_id = ? AND external_id = ?').get(body.source_id, externalId);
+});
+
+app.post<{ Params: { id: string } }>('/api/backup-sources/:id/sync', async (request) => {
+  const id = Number(request.params.id);
+  db.prepare("UPDATE backup_sources SET status = 'sync-pending', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
+  return {
+    ok: true,
+    mode: 'manual-placeholder',
+    message: 'Read-only Proxmox/PBS sync is planned, but not wired yet. Source marked sync-pending so it appears in operator review.'
+  };
 });
 
 app.get('/api/dependencies', async () => {

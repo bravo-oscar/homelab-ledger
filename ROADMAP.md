@@ -57,11 +57,15 @@ Features:
 - Restore instructions
 - Last restore-test date
 - Risk flags for stale/untested backups
+- Proxmox/PBS backup plan documented in `docs/proxmox-pbs-backup-plan.md`
+- Read-only Proxmox/PBS connector design for importing backup jobs, recent artifacts, and restore-test evidence
 
 Exit criteria:
 
 - Critical services have backup policy + runbook
 - Dashboard has backup risk section
+- At least one real restore test is recorded as a recovery point
+- PVE/PBS connector can sync backup visibility without destructive permissions
 
 ## Phase 4: Dependency Map
 

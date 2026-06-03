@@ -33,6 +33,7 @@ sudo npm ci
 sudo npm run build
 sudo cp .env.example /etc/homelab-ledger.env
 sudo sed -i 's#HOMELAB_LEDGER_DB=.*#HOMELAB_LEDGER_DB=/var/lib/homelab-ledger/homelab-ledger.sqlite#' /etc/homelab-ledger.env
+sudo sed -i 's#HOST=.*#HOST=0.0.0.0#' /etc/homelab-ledger.env
 sudo cp deploy/homelab-ledger.service /etc/systemd/system/homelab-ledger.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now homelab-ledger
@@ -56,6 +57,31 @@ sudo npm ci
 sudo npm run build
 sudo systemctl restart homelab-ledger
 ```
+
+## Optional Proxmox/PBS connector
+
+The Proxmox infrastructure dashboard is read-only and uses API tokens from the service environment. Do not commit real token values.
+
+Add these to `/etc/homelab-ledger.env` on the deployed Ledger host:
+
+```bash
+PVE_API_URL=https://10.2.3.5:8006
+PVE_API_TOKEN_ID=claw@pam!claw-api
+PVE_API_TOKEN_SECRET=REDACTED
+PBS_API_URL=https://10.2.3.4:8007
+PBS_API_TOKEN_ID=claw@pbs!claw-api
+PBS_API_TOKEN_SECRET=REDACTED
+PBS_DATASTORE=UGREEN_PBS
+PROXMOX_ALLOW_SELF_SIGNED=true
+```
+
+Then restart:
+
+```bash
+sudo systemctl restart homelab-ledger
+```
+
+The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, and PBS version reachability. It does not trigger backups, restores, pruning, deletes, or writes.
 
 ## Data
 
