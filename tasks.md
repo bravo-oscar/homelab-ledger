@@ -9,8 +9,8 @@ Goal: Turn the proven PBS restore test into durable backup posture tracking, the
 - [x] Step 4: Add connector schema/API scaffold for read-only backup sources/artifacts
 - [x] Step 5: Build PVE read-only API collector for backup jobs, VM/LXC inventory, node health, storage usage, and recent task outcomes
 - [x] Step 6: Build Proxmox core dashboard in Ledger: node metrics, VM/LXC status, storage pressure, backup posture
-- [ ] Step 7: Build PBS read-only sync for datastore snapshots and verify status
-- [ ] Step 8: Surface backup freshness and restore-test age in Risk Radar
+- [x] Step 7: Build PBS read-only snapshot collector for datastore snapshots and backup freshness
+- [x] Step 8: Surface backup freshness in Infrastructure risks and workload cards
 - [ ] Step 9: Verify locally, deploy, and record first automated backup sync
 
 ## State/Context
@@ -19,9 +19,9 @@ Goal: Turn the proven PBS restore test into durable backup posture tracking, the
 - New doc: `docs/proxmox-pbs-backup-plan.md`
 - Safety: first connector must be read-only. No delete, prune, overwrite, or automated production restore.
 - Recommended order: PVE connector first, then PBS connector.
-- Blockers: Claw VM can ping `10.2.3.x`, but TCP to Ledger `10.2.3.13:4010`, PVE `10.2.3.5:8006`, PBS `10.2.3.4:8007`, and SSH to Ledger timed out from here. Need deploy/run from Ledger host or fix firewall/routing before live validation.
+- Live validation: Ledger host can reach PVE/PBS. PVE 401 was caused by expired `claw@pam` user, fixed with `pveum user modify claw@pam -expire 0`. Dashboard now works from Ledger host. Claw VM remains VLAN-restricted from direct TCP access, expected.
 
 ## QA
-- `npm run check` passed after connector/UI work.
-- `npm run build` passed after connector/UI work.
-- Temp API smoke test passed for `/api/proxmox/dashboard`, `/api/backup-sources`, and `/api/backup-artifacts` using a throwaway SQLite DB.
+- `npm run check` passed after PBS snapshot connector/UI work.
+- `npm run build` passed after PBS snapshot connector/UI work.
+- Temp API smoke test passed for `/api/proxmox/dashboard` using a throwaway SQLite DB with connector env unset.

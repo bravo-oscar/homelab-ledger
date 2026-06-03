@@ -113,6 +113,14 @@ Connector goals:
 - Flag missing/stale/failed backups in Risk Radar.
 - Never trigger backup, prune, delete, or restore from Ledger in the first version.
 
+Current implementation notes:
+
+- `/api/proxmox/dashboard` reads PVE node/resource/storage/task/backup-job data.
+- `/api/proxmox/dashboard` also reads PBS datastore status and snapshots from `PBS_DATASTORE`.
+- Infrastructure UI shows PBS latest backup per VM/LXC, snapshot count, missing Tier 0/Tier 1 backups, and stale Tier 0/Tier 1 backups.
+- Stale backup threshold is currently conservative/hard-coded at greater than 2 days for Tier 0/Tier 1 while the policy model is still being shaped.
+- PBS snapshot read uses `GET /api2/json/admin/datastore/{datastore}/snapshots`; if PBS permissions/path differ, connector warnings show the raw HTTP error.
+
 Useful PVE API areas to confirm against the local API viewer:
 
 - `GET /api2/json/cluster/backup`, configured PVE backup jobs.

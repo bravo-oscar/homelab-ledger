@@ -126,6 +126,52 @@ function summarizeStorage(storage: JsonObject) {
   };
 }
 
+function toUnixSeconds(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') {
+    const numeric = Number(value);
+    if (Number.isFinite(numeric)) return numeric;
+    const parsed = Date.parse(value);
+    if (Number.isFinite(parsed)) return Math.floor(parsed / 1000);
+  }
+  return null;
+}
+
+function normalizePbsSnapshot(snapshot: JsonObject) {
+  const backupType = String(snapshot['backup-type'] ?? snapshot.backup_type ?? snapshot.type ?? snapshot['group-type'] ?? 'unknown');
+  const backupId = String(snapshot['backup-id'] ?? snapshot.backup_id ?? snapshot.id ?? snapshot['group-id'] ?? 'unknown');
+  const backupTime = toUnixSeconds(snapshot['backup-time'] ?? snapshot.backup_time ?? snapshot.time ?? snapshot.ctime);
+  const vmid = Number(backupId);
+  const verified = snapshot.verification ?? snapshot.verify_state ?? snapshot['verification-state'] ?? null;
+  return {
+    backupType,
+    backupId,
+    vmid: Number.isFinite(vmid) ? vmid : null,
+    backupTime,
+    backupAt: backupTime ? new Date(backupTime * 1000).toISOString() : null,
+    size: snapshot.size ?? snapshot['size-bytes'] ?? null,
+    owner: snapshot.owner ?? null,
+    files: snapshot.files ?? null,
+    verification: verified,
+    raw: snapshot
+  };
+}
+
+function latestSnapshotsByVmid(snapshots: ReturnType<typeof normalizePbsSnapshot>[]) {
+  const latest = new Map<number, ReturnType<typeof normalizePbsSnapshot>>();
+  for (const snapshot of snapshots) {
+    if (snapshot.vmid === null) continue;
+    const existing = latest.get(snapshot.vmid);
+    if (!existing || (snapshot.backupTime ?? 0) > (existing.backupTime ?? 0)) latest.set(snapshot.vmid, snapshot);
+  }
+  return Object.fromEntries([...latest.entries()].map(([vmid, snapshot]) => [String(vmid), snapshot]));
+}
+
+function backupAgeDays(snapshot: ReturnType<typeof normalizePbsSnapshot> | undefined) {
+  if (!snapshot?.backupTime) return null;
+  return Math.floor((Date.now() - snapshot.backupTime * 1000) / 86_400_000);
+}
+
 export async function getProxmoxDashboard() {
   const pveConfigured = Boolean(process.env.PVE_API_URL && process.env.PVE_API_TOKEN_ID && process.env.PVE_API_TOKEN_SECRET);
   const pbsConfigured = Boolean(process.env.PBS_API_URL && process.env.PBS_API_TOKEN_ID && process.env.PBS_API_TOKEN_SECRET);
@@ -180,11 +226,31 @@ export async function getProxmoxDashboard() {
 
   let pbsStatus: JsonObject | null = null;
   let pbsError: string | null = null;
+  let pbsDatastoreStatus: JsonObject | null = null;
+  let pbsSnapshots: ReturnType<typeof normalizePbsSnapshot>[] = [];
+  let pbsSnapshotError: string | null = null;
   if (pbsConfigured) {
-    const pbsVersion = await fetchJson<JsonObject>(pbsOptions(), '/api2/json/version');
+    const pbs = pbsOptions();
+    const [pbsVersion, datastoreStatus, snapshots] = await Promise.all([
+      fetchJson<JsonObject>(pbs, '/api2/json/version'),
+      fetchJson<JsonObject>(pbs, `/api2/json/admin/datastore/${encodeURIComponent(datastore)}/status`),
+      fetchJson<JsonObject[]>(pbs, `/api2/json/admin/datastore/${encodeURIComponent(datastore)}/snapshots`)
+    ]);
     pbsStatus = pbsVersion.ok ? pbsVersion.data : null;
     pbsError = errorMessage(pbsVersion);
+    pbsDatastoreStatus = datastoreStatus.ok ? datastoreStatus.data : null;
+    pbsSnapshots = asArray(snapshots).map(normalizePbsSnapshot).sort((a, b) => (b.backupTime ?? 0) - (a.backupTime ?? 0));
+    pbsSnapshotError = errorMessage(snapshots) ?? errorMessage(datastoreStatus);
   }
+
+  const latestBackups = latestSnapshotsByVmid(pbsSnapshots);
+  const backupFreshness = workloads.map(workload => {
+    const vmid = Number(workload.vmid);
+    const snapshot = Number.isFinite(vmid) ? latestBackups[String(vmid)] : undefined;
+    return { vmid, name: workload.name, type: workload.type, tier: workload.tier, status: workload.status, latestSnapshot: snapshot ?? null, ageDays: backupAgeDays(snapshot) };
+  });
+  const missingBackups = backupFreshness.filter(item => ['tier0', 'tier1'].includes(String(item.tier)) && !item.latestSnapshot);
+  const staleBackups = backupFreshness.filter(item => ['tier0', 'tier1'].includes(String(item.tier)) && typeof item.ageDays === 'number' && item.ageDays > 2);
 
   return {
     configured: true,
@@ -193,6 +259,10 @@ export async function getProxmoxDashboard() {
     datastore,
     version: version.ok ? version.data : null,
     pbsStatus,
+    pbsDatastoreStatus,
+    pbsSnapshots,
+    latestBackups,
+    backupFreshness,
     nodes: nodeDetails,
     resources,
     workloads,
@@ -200,8 +270,10 @@ export async function getProxmoxDashboard() {
     risk: {
       stoppedCritical,
       failedBackupTasks: nodeDetails.flatMap(node => node.failedBackupTasks),
-      storagePressure
+      storagePressure,
+      missingBackups,
+      staleBackups
     },
-    errors: [errorMessage(version), errorMessage(nodesResult), errorMessage(resourcesResult), errorMessage(backupJobsResult), pbsError].filter(Boolean)
+    errors: [errorMessage(version), errorMessage(nodesResult), errorMessage(resourcesResult), errorMessage(backupJobsResult), pbsError, pbsSnapshotError].filter(Boolean)
   };
 }
