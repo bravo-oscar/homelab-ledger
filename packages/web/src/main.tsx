@@ -4,6 +4,7 @@ import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
 import { AppHeader } from './components/AppHeader.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
+import { DashboardNextActions, type DashboardNextAction } from './components/DashboardNextActions.js';
 import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
 import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
@@ -489,7 +490,7 @@ function App() {
     proxyPlanItems.length > 0 ? { level: services.some(service => service.url?.startsWith('http://')) ? 'degraded' : 'unknown', title: 'Tighten Proxy / DNS', detail: `${proxyPlanItems.length} route${proxyPlanItems.length === 1 ? '' : 's'} need review, DNS, or cleaner HTTPS.`, action: 'Open plan', onClick: () => setActiveView('proxy') } : null,
     staleRecoveryPoints.length > 0 ? { level: 'degraded', title: 'Verify recovery points', detail: `${staleRecoveryPoints.length} backup/snapshot artifact${staleRecoveryPoints.length === 1 ? '' : 's'} stale or failed.`, action: 'Open recovery', onClick: () => setActiveView('recovery') } : null,
     unconfiguredServices.length > 0 ? { level: 'unknown', title: 'Finish service records', detail: `${unconfiguredServices.length} service${unconfiguredServices.length === 1 ? '' : 's'} missing basics like checks, backup notes, rollback, or runbook.`, action: 'Open review queue', onClick: () => setActiveView('review') } : null
-  ].filter((item): item is { level: string; title: string; detail: string; action: string; onClick: () => void } => Boolean(item)).slice(0, 4);
+  ].filter((item): item is DashboardNextAction => Boolean(item)).slice(0, 4);
 
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
     <SideNav activeView={activeView} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(value => !value)} onNavigate={(view) => view === 'inventory' ? showHost(null) : setActiveView(view)} />
@@ -506,7 +507,7 @@ function App() {
 
     {activeView === 'dashboard' && <DashboardOperatorBrief adminControls={adminControls} openIncidents={incidents.filter(i => i.status === 'open').length} downServices={services.filter(service => service.status === 'down').length} staleRecoveryPoints={staleRecoveryPoints.length} unconfiguredServices={unconfiguredServices.length} proxyPlanItems={proxyPlanItems.length} onOpenIncidents={() => openIncidents('open')} onShowDownServices={() => showServices('down')} onOpenRecovery={() => setActiveView('recovery')} onOpenReview={() => setActiveView('review')} onOpenProxy={() => setActiveView('proxy')} />}
 
-    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Next Best Actions</h2><span>{nextActions.length ? 'prioritized' : 'clear'}</span></div>{nextActions.length > 0 ? <div className="actionList">{nextActions.map(item => <button key={item.title} className="actionCard clickable" onClick={item.onClick}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.title}</strong><p>{item.detail}</p><em>{item.action}</em></button>)}</div> : <div className="emptyState"><strong>No urgent next action.</strong><p>Run checks, import more inventory, or use Proxy / DNS to keep polishing routes.</p></div>}</section>}
+    {activeView === 'dashboard' && <DashboardNextActions actions={nextActions} />}
 
     {activeView === 'review' && <section className="panel"><div className="panelHeader"><h2>Tickets / Review Queue</h2><span>{unconfiguredServices.length} services need configuration</span></div><p className="muted">Tickets are grouped by what kind of operator decision is needed. Open to inspect, flip on Admin controls to fix the source fields.</p><div className="ticketGroupGrid">{ticketGroups.map(group => <div className="ticketGroup" key={group.label}><h3>{group.label}</h3><span>{group.items.length} item{group.items.length === 1 ? '' : 's'}</span>{group.items.slice(0, 6).map(item => <button className="ticketMini clickable" key={`${group.label}-${item.service.id}-${item.issue}`} onClick={() => showService(item.service.id)}><strong>{item.service.name}</strong><p>{item.issue}</p>{adminControls && <em onClick={(event) => { event.stopPropagation(); editService(item.service); }}>Edit source</em>}</button>)}{group.items.length === 0 && <p className="muted">Clear.</p>}</div>)}</div></section>}
 

@@ -259,3 +259,19 @@ Goal: Extract the dashboard operator brief from `main.tsx` as a presentational c
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 10:04 CDT
+
+---
+
+# Project: Homelab Ledger Dashboard Next Actions Component
+Goal: Extract dashboard next-best-action rendering from `main.tsx`.
+
+## Progress
+- [x] Step 1: Add `DashboardNextActions` component and action type -> Status: Done
+- [x] Step 2: Replace inline next-actions JSX in `main.tsx` -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component file: `packages/web/src/components/DashboardNextActions.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 10:05 CDT
