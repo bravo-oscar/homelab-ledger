@@ -1,90 +1,81 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FastifyInstance } from 'fastify';
 
-type StartedServer = { baseUrl: string; stop: () => Promise<void> };
+type TestApi = {
+  app: FastifyInstance;
+  dir: string;
+  db: { close: () => void };
+};
 
-async function waitForHealth(baseUrl: string, child: ChildProcessWithoutNullStreams, logFile: string) {
-  const deadline = Date.now() + 10_000;
-  let lastError: unknown;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      throw new Error(`API exited early with code ${child.exitCode}: ${await readFile(logFile, 'utf8').catch(() => '')}`);
-    }
-    try {
-      const response = await fetch(`${baseUrl}/health`);
-      if (response.ok) return;
-    } catch (error) {
-      lastError = error;
-    }
-    await new Promise(resolve => setTimeout(resolve, 150));
-  }
-  throw new Error(`Timed out waiting for API health: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
-}
+const testApis: TestApi[] = [];
 
-async function startApi(): Promise<StartedServer> {
+async function startApi(): Promise<TestApi> {
   const dir = await mkdtemp(join(tmpdir(), 'homelab-ledger-api-test-'));
   await mkdir(join(dir, 'data'), { recursive: true });
-  const logFile = join(dir, 'api.log');
-  const port = 4300 + Math.floor(Math.random() * 1000);
-  const child = spawn(process.execPath, ['../../node_modules/tsx/dist/cli.mjs', 'src/server.ts'], {
-    cwd: new URL('..', import.meta.url),
-    env: {
-      ...process.env,
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      HOMELAB_LEDGER_DB: join(dir, 'data', 'test.sqlite'),
-      DISABLE_SCHEDULER: 'true',
-      SEED_DEMO_DATA: 'false'
-    },
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-  const logStream = await import('node:fs').then(fs => fs.createWriteStream(logFile));
-  child.stdout.pipe(logStream);
-  child.stderr.pipe(logStream);
 
-  const baseUrl = `http://127.0.0.1:${port}`;
-  await waitForHealth(baseUrl, child, logFile);
+  vi.resetModules();
+  process.env.HOMELAB_LEDGER_DB = join(dir, 'data', 'test.sqlite');
+  process.env.DISABLE_SCHEDULER = 'true';
+  process.env.SEED_DEMO_DATA = 'false';
 
-  return {
-    baseUrl,
-    stop: async () => {
-      if (child.exitCode === null) child.kill('SIGTERM');
-      await new Promise<void>(resolve => child.once('exit', () => resolve()));
-      logStream.end();
-      await rm(dir, { recursive: true, force: true });
-    }
-  };
+  const [{ createApp }, { db, migrate, seed }] = await Promise.all([
+    import('./server.js'),
+    import('./db.js')
+  ]);
+
+  migrate();
+  seed();
+  const app = await createApp({ serveStatic: false, logger: false });
+  await app.ready();
+
+  const api = { app, dir, db };
+  testApis.push(api);
+  return api;
 }
 
-async function jsonFetch<T>(baseUrl: string, path: string, init?: RequestInit): Promise<{ response: Response; body: T }> {
-  const response = await fetch(`${baseUrl}${path}`, {
-    ...init,
-    headers: init?.body ? { 'content-type': 'application/json', ...(init.headers ?? {}) } : init?.headers
+afterEach(async () => {
+  while (testApis.length) {
+    const api = testApis.pop()!;
+    await api.app.close();
+    api.db.close();
+    await rm(api.dir, { recursive: true, force: true });
+  }
+  delete process.env.HOMELAB_LEDGER_DB;
+  delete process.env.DISABLE_SCHEDULER;
+  delete process.env.SEED_DEMO_DATA;
+});
+
+async function jsonInject<T>(app: FastifyInstance, path: string, init?: { method?: string; body?: unknown }): Promise<{ statusCode: number; body: T }> {
+  const response = await app.inject({
+    method: init?.method ?? 'GET',
+    url: path,
+    payload: init?.body,
+    headers: init?.body ? { 'content-type': 'application/json' } : undefined
   });
-  const body = await response.json() as T;
-  return { response, body };
+  return { statusCode: response.statusCode, body: response.json() as T };
 }
 
 describe('API integration smoke', () => {
   it('validates CRUD input and writes audit rows for mutations', async () => {
     const api = await startApi();
-    try {
-      const invalid = await jsonFetch<{ error: string }>(api.baseUrl, '/api/hosts', { method: 'POST', body: JSON.stringify({ kind: 'lxc' }) });
-      expect(invalid.response.status).toBe(400);
-      expect(invalid.body.error).toContain('name');
 
-      const created = await jsonFetch<{ id: number; name: string }>(api.baseUrl, '/api/hosts', { method: 'POST', body: JSON.stringify({ name: 'api-test-host', kind: 'lxc' }) });
-      expect(created.response.status).toBe(201);
-      expect(created.body.name).toBe('api-test-host');
+    const health = await jsonInject<{ ok: boolean }>(api.app, '/health');
+    expect(health.statusCode).toBe(200);
+    expect(health.body.ok).toBe(true);
 
-      const audit = await jsonFetch<Array<{ action: string; entity_type: string }>>(api.baseUrl, '/api/audit-log');
-      expect(audit.response.status).toBe(200);
-      expect(audit.body.some(row => row.action === 'POST /api/hosts')).toBe(true);
-    } finally {
-      await api.stop();
-    }
+    const invalid = await jsonInject<{ error: string }>(api.app, '/api/hosts', { method: 'POST', body: { kind: 'lxc' } });
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.body.error).toContain('name');
+
+    const created = await jsonInject<{ id: number; name: string }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'api-test-host', kind: 'lxc' } });
+    expect(created.statusCode).toBe(201);
+    expect(created.body.name).toBe('api-test-host');
+
+    const audit = await jsonInject<Array<{ action: string; entity_type: string }>>(api.app, '/api/audit-log');
+    expect(audit.statusCode).toBe(200);
+    expect(audit.body.some(row => row.action === 'POST /api/hosts')).toBe(true);
   });
 });

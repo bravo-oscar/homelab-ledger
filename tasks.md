@@ -641,3 +641,23 @@ Goal: Move API-record-to-edit-form mapping out of edit handlers into tested help
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:50 CDT
+
+---
+
+# Project: Homelab Ledger API App Factory Refactor
+Goal: Split API app construction from production listen/startup so tests can use Fastify injection while deployment behavior stays unchanged.
+
+## Progress
+- [x] Step 1: Export `createApp()` from `packages/api/src/server.ts` -> Status: Done
+- [x] Step 2: Keep production `migrate(); seed(); listen()` behind direct-run startup -> Status: Done
+- [x] Step 3: Add `serveStatic: false` and `logger: false` options for tests -> Status: Done
+- [x] Step 4: Rewrite API integration smoke test to use in-process `app.inject()` -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/server.ts`, `packages/api/src/server.integration.test.ts`
+- Production start command/path preserved: `tsx/dist server.ts` and built `dist/server.js` still execute direct-run startup.
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:57 CDT
