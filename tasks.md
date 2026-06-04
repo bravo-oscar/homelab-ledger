@@ -698,3 +698,22 @@ Goal: Continue API modularization by moving service CRUD routes out of `server.t
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:10 CDT
+
+---
+
+# Project: Homelab Ledger API Check Route Extraction
+Goal: Continue API modularization by moving check CRUD/history/sync/run routes out of `server.ts`.
+
+## Progress
+- [x] Step 1: Add `packages/api/src/routes/checks.ts` with `registerCheckRoutes(app)` -> Status: Done
+- [x] Step 2: Move check list, service check history, CRUD, toggle/delete, sync, and run routes -> Status: Done
+- [x] Step 3: Remove check schema and runner imports from `server.ts` where no longer needed -> Status: Done
+- [x] Step 4: Fix splice overlap caught by typecheck -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/routes/checks.ts`, `packages/api/src/server.ts`
+- Verification: `npm run check` passed after splice fix; `npm test` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:15 CDT
