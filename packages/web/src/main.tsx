@@ -2,6 +2,7 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import type { BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import { DashboardMetrics } from './components/DashboardMetrics.js';
 import { jsonFetch } from './lib/api.js';
 import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, proxyWarnings, recoveryStatus, scanSizeHint, serviceTarget, slugifyHostname, statusClass, transportBadge } from './lib/ledgerUi.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
@@ -501,7 +502,7 @@ function App() {
     <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button className={adminControls ? 'activeTab' : 'secondary'} onClick={() => setAdminControls(value => !value)}>{adminControls ? 'Admin controls on' : 'Operator mode'}</button><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button>{adminControls && <button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button>}<a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
 
-    <section className="cards"><Metric label="Devices" value={summary?.hosts.count ?? '...'} hint="Open inventory" onClick={() => showHost(null)} /><Metric label="Services" value={summary?.services.count ?? '...'} hint="Open services" onClick={() => showServices('all')} /><Metric label="Critical services" value={summary?.critical.count ?? '...'} hint="Open critical/high" onClick={() => showServices('all', 'high-critical')} /><Metric label="Open incidents" value={summary?.openIncidents.count ?? '...'} hint="Open tickets" onClick={() => openIncidents('open')} /></section>
+    <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />
 
     {!adminControls && ['admin', 'import', 'discovery'].includes(activeView) && <section className="panel emptyState"><strong>Admin controls are hidden.</strong><p>Turn on Admin controls when you need to add, import, discover, or edit inventory.</p><button className="secondary small" onClick={() => setAdminControls(true)}>Enable admin controls</button></section>}
 
@@ -582,5 +583,4 @@ function App() {
   </main>;
 }
 
-function Metric({ label, value, hint, onClick }: { label: string; value: string | number; hint?: string; onClick?: () => void }) { return <button className="metric clickable" onClick={onClick}><span>{label}</span><strong>{value}</strong>{hint && <em>{hint}</em>}</button>; }
 createRoot(document.getElementById('root')!).render(<App />);

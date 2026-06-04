@@ -179,3 +179,19 @@ Goal: Remove stray diff-marker text from the Infrastructure view.
 - Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:58 CDT
+
+---
+
+# Project: Homelab Ledger Dashboard Metrics Component
+Goal: Extract a first pure presentational dashboard component from `main.tsx`.
+
+## Progress
+- [x] Step 1: Move metric card rendering to `packages/web/src/components/DashboardMetrics.tsx` -> Status: Done
+- [x] Step 2: Replace inline metric section in `main.tsx` with the component -> Status: Done
+- [x] Step 3: Verify web tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component file: `packages/web/src/components/DashboardMetrics.tsx`
+- Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:59 CDT
