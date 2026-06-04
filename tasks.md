@@ -228,3 +228,18 @@ Goal: Extract the hero/header actions from `main.tsx`.
 - Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 10:02 CDT
+
+---
+
+# Project: Homelab Ledger Root Test Script
+Goal: Make the root workspace run available package tests with `npm test`.
+
+## Progress
+- [x] Step 1: Add root `test` script using workspace `--if-present` behavior -> Status: Done
+- [x] Step 2: Verify `npm test`, `npm run check`, and `npm run build` -> Status: Done
+
+## State/Context
+- Root script: `npm --workspaces --if-present run test`
+- Verification: root `npm test` ran web Vitest; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 10:03 CDT
