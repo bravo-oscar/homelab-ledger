@@ -331,3 +331,19 @@ Goal: Extract Risk Radar rendering from `main.tsx` while keeping risk computatio
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:49 CDT
+
+---
+
+# Project: Homelab Ledger Admin Quick Actions Component
+Goal: Extract dashboard admin quick actions from `main.tsx`.
+
+## Progress
+- [x] Step 1: Add `AdminQuickActions` component -> Status: Done
+- [x] Step 2: Replace inline admin dashboard action JSX in `main.tsx` -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component file: `packages/web/src/components/AdminQuickActions.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:50 CDT
