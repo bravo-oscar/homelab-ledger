@@ -10,7 +10,7 @@ import { BulkImportView } from './components/BulkImportView.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
 import { DashboardNextActions, type DashboardNextAction } from './components/DashboardNextActions.js';
 import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
-import { DashboardRiskRadar, type DashboardRiskItem } from './components/DashboardRiskRadar.js';
+import { DashboardRiskRadar } from './components/DashboardRiskRadar.js';
 import { InventoryFocusPanel } from './components/InventoryFocusPanel.js';
 import { InventoryHostList } from './components/InventoryHostList.js';
 import { InventoryServiceList } from './components/InventoryServiceList.js';
@@ -22,10 +22,11 @@ import { ProxyDnsView } from './components/ProxyDnsView.js';
 import { IncidentsView } from './components/IncidentsView.js';
 import { RecoveryView } from './components/RecoveryView.js';
 import { RelationshipsView } from './components/RelationshipsView.js';
-import { ReviewQueue, type ReviewTicketGroup } from './components/ReviewQueue.js';
+import { ReviewQueue } from './components/ReviewQueue.js';
 import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
-import { recoveryStatus, serviceTarget } from './lib/ledgerUi.js';
+import { serviceTarget } from './lib/ledgerUi.js';
+import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
@@ -463,44 +464,15 @@ function App() {
   const visibleIncidents = incidents.filter(incident => incidentFilter === 'all' || incident.status === incidentFilter);
   const hostByIp = new Map(hosts.filter(host => host.ip_address).map(host => [host.ip_address, host]));
 
-  const staleRecoveryPoints = recoveryPoints.filter(point => ['stale', 'failed'].includes(recoveryStatus(point)));
-  const checksByService = new Map<number, number>();
-  checks.forEach(check => checksByService.set(check.service_id, (checksByService.get(check.service_id) ?? 0) + 1));
-  const serviceReviewIssues = (service: Service) => [
-    !service.host_id ? 'No device linked' : null,
-    !service.url?.trim() && !service.port ? 'No URL or port' : null,
-    !checksByService.has(service.id) ? 'No health check' : null,
-    service.proxy_mode !== 'none' && !service.desired_hostname?.trim() ? 'No route hostname' : null,
-    service.proxy_mode === 'caddy' && !serviceTarget(service) ? 'No proxy target' : null,
-    service.exposure === 'public' ? 'Public exposure needs review' : null,
-    !service.backup_policy?.trim() ? 'Missing backup notes' : null,
-    !service.rollback_plan?.trim() ? 'Missing rollback plan' : null,
-    !service.runbook?.trim() ? 'Missing runbook' : null
-  ].filter((issue): issue is string => Boolean(issue));
-  const unconfiguredServices = services.map(service => ({ service, issues: serviceReviewIssues(service) })).filter(item => item.issues.length > 0);
-  const ticketGroups: ReviewTicketGroup[] = [
-    { label: 'Broken now', items: services.filter(service => ['down', 'degraded'].includes(service.status)).map(service => ({ service, issue: `${service.name} is ${service.status}` })) },
-    { label: 'Route intent', items: services.filter(service => service.proxy_mode !== 'none' && (!service.desired_hostname?.trim() || !serviceTarget(service))).map(service => ({ service, issue: !service.desired_hostname?.trim() ? 'Missing desired hostname' : 'Missing proxy target' })) },
-    { label: 'Insecure / TLS', items: services.filter(service => service.url?.startsWith('http://') || service.last_check_message?.includes('TLS_INVALID') || service.tls_mode === 'none').map(service => ({ service, issue: service.last_check_message?.includes('TLS_INVALID') ? 'TLS certificate issue' : service.tls_mode === 'none' ? 'No TLS intended' : 'Currently plain HTTP' })) },
-    { label: 'Recovery docs', items: services.filter(service => !service.backup_policy?.trim() || !service.rollback_plan?.trim() || !service.runbook?.trim()).map(service => ({ service, issue: serviceReviewIssues(service).filter(issue => issue.startsWith('Missing')).join(', ') || 'Recovery metadata incomplete' })) }
-  ];
+  const staleRecoveryPoints = selectStaleRecoveryPoints(recoveryPoints);
+  const unconfiguredServices = selectUnconfiguredServices(services, checks);
+  const ticketGroups = buildReviewTicketGroups(services, checks);
   const proxyPlanItems = buildProxyPlanItems(services, proxyDomain, proxyOnlyNeedsWork);
   const caddyPlan = buildCaddyPlan(proxyPlanItems);
   const dnsPlan = buildDnsPlan(proxyPlanItems, caddyTargetIp);
   const filtersActive = Boolean(search.trim()) || selectedHostId !== null || selectedServiceId !== null || statusFilter !== 'all' || criticalityFilter !== 'all';
 
-  const riskItems = [
-    ...services.filter(service => service.status === 'down').map(service => ({ level: 'down', text: `${service.name} is down`, serviceId: service.id, action: 'Open service' })),
-    ...blastRadius.filter(item => ['down', 'degraded'].includes(item.service_status)).map(item => ({ level: item.service_status, text: `${item.service_name} impacts ${item.affected_count} dependent service${item.affected_count === 1 ? '' : 's'}`, serviceId: item.service_id, action: 'View blast radius' })),
-    ...services.filter(service => service.status === 'degraded').map(service => ({ level: 'degraded', text: `${service.name} is degraded`, serviceId: service.id, action: 'Open service' })),
-    ...staleRecoveryPoints.map(point => ({ level: recoveryStatus(point) === 'failed' ? 'down' : 'degraded', text: `${point.service_name ?? 'Manual recovery'}: ${point.label} needs verification`, serviceId: 0, action: 'Open recovery' })),
-    ...services.filter(service => service.url?.startsWith('http://')).map(service => ({ level: 'down', text: `${service.name} uses insecure HTTP`, serviceId: service.id, action: 'Review service' })),
-    ...services.filter(service => service.last_check_message?.includes('TLS_INVALID')).map(service => ({ level: 'degraded', text: `${service.name} has a certificate issue`, serviceId: service.id, action: 'Review cert' })),
-    ...services.filter(service => !service.backup_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing backup notes`, serviceId: service.id, action: 'Add backup notes' })),
-    ...services.filter(service => !service.snapshot_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing snapshot policy`, serviceId: service.id, action: 'Add snapshot plan' })),
-    ...services.filter(service => !service.rollback_plan?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing rollback plan`, serviceId: service.id, action: 'Add rollback' })),
-    ...services.filter(service => !service.runbook?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing a runbook`, serviceId: service.id, action: 'Add runbook' }))
-  ].slice(0, 10) satisfies DashboardRiskItem[];
+  const riskItems = buildRiskItems(services, blastRadius, recoveryPoints);
 
   const nextActions = [
     incidents.filter(incident => incident.status === 'open').length > 0 ? { level: 'down', title: 'Review open incidents', detail: `${incidents.filter(incident => incident.status === 'open').length} ticket${incidents.filter(incident => incident.status === 'open').length === 1 ? '' : 's'} need a look before cleanup work.`, action: 'Open incidents', onClick: () => openIncidents('open') } : null,

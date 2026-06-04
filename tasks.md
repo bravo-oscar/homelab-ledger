@@ -568,3 +568,22 @@ Goal: Remove stale helper imports left behind after moving feature views into co
 - Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:18 CDT
+
+---
+
+# Project: Homelab Ledger Dashboard Selector Extraction
+Goal: Move review queue, stale recovery, unconfigured-service, and risk radar derivation out of `main.tsx` into tested selectors.
+
+## Progress
+- [x] Step 1: Add `packages/web/src/lib/dashboardSelectors.ts` -> Status: Done
+- [x] Step 2: Move `ReviewTicketGroup` type to selector module and wire `ReviewQueue` to import it -> Status: Done
+- [x] Step 3: Replace inline `main.tsx` dashboard/review/risk derivation with selector calls -> Status: Done
+- [x] Step 4: Add focused selector tests -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/web/src/lib/dashboardSelectors.ts`, `packages/web/src/lib/dashboardSelectors.test.ts`, `packages/web/src/main.tsx`, `packages/web/src/components/ReviewQueue.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:31 CDT

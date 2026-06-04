@@ -1,9 +1,5 @@
+import type { ReviewTicketGroup } from '../lib/dashboardSelectors.js';
 import type { Service } from '../types.js';
-
-export type ReviewTicketGroup = {
-  label: string;
-  items: Array<{ service: Service; issue: string }>;
-};
 
 type ReviewQueueProps = {
   groups: ReviewTicketGroup[];
