@@ -717,3 +717,22 @@ Goal: Continue API modularization by moving check CRUD/history/sync/run routes o
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:15 CDT
+
+---
+
+# Project: Homelab Ledger API Discovery Route Extraction
+Goal: Continue API modularization by moving discovery scan/candidate/import routes out of `server.ts`.
+
+## Progress
+- [x] Step 1: Add `packages/api/src/routes/discovery.ts` with `registerDiscoveryRoutes(app)` -> Status: Done
+- [x] Step 2: Move discovery scan, candidates, ignore, and import-device routes -> Status: Done
+- [x] Step 3: Remove discovery scanner/default ports/types from `server.ts` -> Status: Done
+- [x] Step 4: Reconstruct static-serving tail after splice issue caught by typecheck -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/routes/discovery.ts`, `packages/api/src/server.ts`
+- Verification: `npm run check` passed after tail reconstruction; `npm test` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:21 CDT
