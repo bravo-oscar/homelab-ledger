@@ -314,3 +314,20 @@ Goal: Add first API test coverage around migration safety, schema validation, an
 - Verification: API Vitest passed 5 tests; root `npm test` passed 11 total tests; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:47 CDT
+
+---
+
+# Project: Homelab Ledger Dashboard Risk Radar Component
+Goal: Extract Risk Radar rendering from `main.tsx` while keeping risk computation in the parent.
+
+## Progress
+- [x] Step 1: Add `DashboardRiskRadar` component and item type -> Status: Done
+- [x] Step 2: Replace inline Risk Radar JSX in `main.tsx` -> Status: Done
+- [x] Step 3: Preserve service/recovery navigation behavior through a callback -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component file: `packages/web/src/components/DashboardRiskRadar.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:49 CDT

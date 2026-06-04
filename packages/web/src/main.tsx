@@ -6,6 +6,7 @@ import { AppHeader } from './components/AppHeader.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
 import { DashboardNextActions, type DashboardNextAction } from './components/DashboardNextActions.js';
 import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
+import { DashboardRiskRadar, type DashboardRiskItem } from './components/DashboardRiskRadar.js';
 import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
 import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, proxyWarnings, recoveryStatus, scanSizeHint, serviceTarget, slugifyHostname, statusClass, transportBadge } from './lib/ledgerUi.js';
@@ -482,7 +483,7 @@ function App() {
     ...services.filter(service => !service.snapshot_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing snapshot policy`, serviceId: service.id, action: 'Add snapshot plan' })),
     ...services.filter(service => !service.rollback_plan?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing rollback plan`, serviceId: service.id, action: 'Add rollback' })),
     ...services.filter(service => !service.runbook?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing a runbook`, serviceId: service.id, action: 'Add runbook' }))
-  ].slice(0, 10);
+  ].slice(0, 10) satisfies DashboardRiskItem[];
 
   const nextActions = [
     incidents.filter(incident => incident.status === 'open').length > 0 ? { level: 'down', title: 'Review open incidents', detail: `${incidents.filter(incident => incident.status === 'open').length} ticket${incidents.filter(incident => incident.status === 'open').length === 1 ? '' : 's'} need a look before cleanup work.`, action: 'Open incidents', onClick: () => openIncidents('open') } : null,
@@ -511,7 +512,7 @@ function App() {
 
     {activeView === 'review' && <section className="panel"><div className="panelHeader"><h2>Tickets / Review Queue</h2><span>{unconfiguredServices.length} services need configuration</span></div><p className="muted">Tickets are grouped by what kind of operator decision is needed. Open to inspect, flip on Admin controls to fix the source fields.</p><div className="ticketGroupGrid">{ticketGroups.map(group => <div className="ticketGroup" key={group.label}><h3>{group.label}</h3><span>{group.items.length} item{group.items.length === 1 ? '' : 's'}</span>{group.items.slice(0, 6).map(item => <button className="ticketMini clickable" key={`${group.label}-${item.service.id}-${item.issue}`} onClick={() => showService(item.service.id)}><strong>{item.service.name}</strong><p>{item.issue}</p>{adminControls && <em onClick={(event) => { event.stopPropagation(); editService(item.service); }}>Edit source</em>}</button>)}{group.items.length === 0 && <p className="muted">Clear.</p>}</div>)}</div></section>}
 
-    {activeView === 'dashboard' && <section className="panel"><div className="panelHeader"><h2>Risk Radar</h2><span>{riskItems.length} visible</span></div>{riskItems.length > 0 ? <div className="riskList">{riskItems.map((item, index) => <button key={`${item.text}-${index}`} className="riskItem clickable" onClick={() => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) setActiveView('recovery'); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }}><span className={statusClass(item.level)}>{item.level}</span><strong>{item.text}</strong><em>{item.action}</em></button>)}</div> : <p className="muted">No obvious risks from current data. Suspiciously tidy.</p>}</section>}
+    {activeView === 'dashboard' && <DashboardRiskRadar items={riskItems} onOpenRisk={(item) => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) setActiveView('recovery'); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }} />}
 
     {activeView === 'dashboard' && adminControls && <section className="panel"><div className="panelHeader"><h2>Admin Quick Actions</h2><span>common moves</span></div><div className="quickActions"><button onClick={() => openAdminForNew('device')}>Add device</button><button className="secondary" onClick={() => openAdminForNew('service')}>Add service</button><button className="secondary" onClick={() => setActiveView('import')}>Bulk import</button><button className="secondary" onClick={() => setActiveView('discovery')}>Run discovery</button><button className="secondary" onClick={() => setActiveView('relationships')}>Map dependencies</button><button className="secondary" onClick={() => setActiveView('recovery')}>Add recovery point</button></div></section>}
 
