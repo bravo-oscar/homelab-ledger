@@ -275,3 +275,22 @@ Goal: Extract dashboard next-best-action rendering from `main.tsx`.
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 10:05 CDT
+
+---
+
+# Project: Homelab Ledger PBS Rollout Notes
+Goal: Bring the current PBS datastore rebuild and backup rollout notes into the roadmap/docs as a standalone recovery-planning slice.
+
+## Progress
+- [x] Step 1: Preserve current PBS rollout state in `docs/proxmox-pbs-backup-plan.md` -> Status: Done
+- [x] Step 2: Add morning verification checklist before scheduled jobs -> Status: Done
+- [x] Step 3: Update open questions/recommendation for read-only PVE+PBS sync -> Status: Done
+
+## State/Context
+- PBS datastore: `UGREEN_PBS` mounted at `/mnt/ugreen-pbs`
+- PVE storage ID: `PBS`
+- Tier 0 clean: `103,107,117,129`
+- Tier 1 landed: `100,124,125,133`; `134` needs confirmation after rerun
+- Verification: docs-only change, reviewed diff.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 10:06 CDT

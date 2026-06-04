@@ -9,6 +9,15 @@ Current proof point:
 - Restore validation completed by restoring that backup to LXC `910`, booting it, and confirming the dashboard was reachable.
 - Result: PBS backup/restore pipeline is proven for at least one LXC.
 
+Current rollout state, late 2026-06-03:
+
+- PBS was restored from OVA and returned to static IP `10.2.3.4`.
+- The accidental root-disk-backed datastore was removed after filling the PBS root disk.
+- A larger datastore disk is mounted at `/mnt/ugreen-pbs`; PBS datastore `UGREEN_PBS` was recreated there.
+- Proxmox VE storage ID `PBS` targets PBS datastore `UGREEN_PBS` with token `proxmox@pbs!PBS-api`.
+- Tier 0 backups for `103,107,117,129` completed cleanly after the datastore repair.
+- Tier 1 backups for `100,124,125,133` landed; `134` was rerun after a signal interruption and needs confirmation before marking Tier 1 complete.
+
 ## Operating policy
 
 ### Tier 0, core control plane
@@ -152,6 +161,14 @@ Authentication:
   - `PBS_API_TOKEN_SECRET`
 - Ledger database stores connector names, endpoints, last sync status, and backup metadata only.
 
+### Morning verification checklist after datastore rebuild
+
+1. Confirm VM/CT `134` has a successful snapshot in `UGREEN_PBS`.
+2. Confirm Homelab Ledger's Proxmox dashboard sees Tier 0 and Tier 1 PBS snapshots.
+3. Run one non-destructive restore test into an unused VMID/CTID.
+4. Record the restore proof in Ledger, including source ID, restore-test ID, PBS snapshot reference, date, health check result, and any cleanup performed.
+5. Only after snapshot visibility and restore proof are recorded, add scheduled PVE backup jobs targeting storage ID `PBS`.
+
 ### Phase C, verified restore workflow
 
 Add a Ledger workflow that guides restore testing without doing dangerous writes:
@@ -211,8 +228,8 @@ Then derive recovery risks from both manual recovery points and imported backup 
 
 ## Open questions for Bo
 
-- PBS datastore name and retention policy.
-- Which VMIDs/CTIDs are Tier 0/Tier 1.
-- Whether Ledger should sync directly to PBS, PVE, or both first.
+- Final retention policy for `UGREEN_PBS` once scheduled backup jobs are added.
+- Whether Tier 0/Tier 1 membership should be encoded in Ledger service/device metadata instead of hard-coded in the dashboard logic.
+- Which representative workload should be used for the first post-rebuild restore test.
 
-Recommendation: start with PVE first for job coverage and VM/LXC inventory, then add PBS datastore snapshots for artifact freshness.
+Recommendation: keep syncing both PVE and PBS read-only: PVE for job coverage, inventory, and task outcomes; PBS for datastore snapshot freshness and restore evidence.
