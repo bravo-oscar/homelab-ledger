@@ -587,3 +587,21 @@ Goal: Move review queue, stale recovery, unconfigured-service, and risk radar de
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:31 CDT
+
+---
+
+# Project: Homelab Ledger Inventory Selector Extraction
+Goal: Move inventory filtering, active-filter detection, and selected relationship derivation out of `main.tsx` into tested selectors.
+
+## Progress
+- [x] Step 1: Add `packages/web/src/lib/inventorySelectors.ts` -> Status: Done
+- [x] Step 2: Replace inline `main.tsx` inventory filtering/selection with selector calls -> Status: Done
+- [x] Step 3: Add focused inventory selector tests -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/web/src/lib/inventorySelectors.ts`, `packages/web/src/lib/inventorySelectors.test.ts`, `packages/web/src/main.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:37 CDT

@@ -27,6 +27,7 @@ import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
 import { serviceTarget } from './lib/ledgerUi.js';
 import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
+import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
@@ -442,24 +443,13 @@ function App() {
 
   useEffect(() => { void load(); }, []);
 
-  const visibleServices = services.filter(service => {
-    const haystack = [service.name, service.host_name, service.kind, service.url, service.desired_hostname, service.exposure, service.proxy_mode, service.tls_mode, service.notes, service.backup_policy, service.backup_method, service.snapshot_policy, service.rollback_plan, service.runbook].join(' ').toLowerCase();
-    const matchesSearch = haystack.includes(search.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || service.status === statusFilter;
-    const matchesCriticality = criticalityFilter === 'all' || service.criticality === criticalityFilter || (criticalityFilter === 'high-critical' && ['high', 'critical'].includes(service.criticality));
-    const matchesHost = selectedHostId === null || service.host_id === selectedHostId;
-    return matchesSearch && matchesStatus && matchesCriticality && matchesHost;
-  });
-  const visibleHosts = hosts.filter(host => {
-    const linked = services.filter(service => service.host_id === host.id);
-    const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, ...linked.map(service => service.name)].join(' ').toLowerCase();
-    const matchesSelected = selectedHostId === null || host.id === selectedHostId;
-    return matchesSelected && haystack.includes(search.toLowerCase());
-  });
-  const selectedHost = selectedHostId ? hosts.find(host => host.id === selectedHostId) ?? null : null;
-  const selectedService = selectedServiceId ? services.find(service => service.id === selectedServiceId) ?? null : null;
-  const selectedDependsOn = selectedService ? dependencies.filter(dep => dep.service_id === selectedService.id) : [];
-  const selectedDependents = selectedService ? dependencies.filter(dep => dep.depends_on_service_id === selectedService.id) : [];
+  const inventoryFilters = { search, statusFilter, criticalityFilter, selectedHostId, selectedServiceId };
+  const visibleServices = filterServices(services, inventoryFilters);
+  const visibleHosts = filterHosts(hosts, services, inventoryFilters);
+  const selectedHost = selectSelectedHost(hosts, selectedHostId);
+  const selectedService = selectSelectedService(services, selectedServiceId);
+  const selectedDependsOn = selectSelectedDependsOn(dependencies, selectedService);
+  const selectedDependents = selectSelectedDependents(dependencies, selectedService);
 
   const visibleIncidents = incidents.filter(incident => incidentFilter === 'all' || incident.status === incidentFilter);
   const hostByIp = new Map(hosts.filter(host => host.ip_address).map(host => [host.ip_address, host]));
@@ -470,7 +460,7 @@ function App() {
   const proxyPlanItems = buildProxyPlanItems(services, proxyDomain, proxyOnlyNeedsWork);
   const caddyPlan = buildCaddyPlan(proxyPlanItems);
   const dnsPlan = buildDnsPlan(proxyPlanItems, caddyTargetIp);
-  const filtersActive = Boolean(search.trim()) || selectedHostId !== null || selectedServiceId !== null || statusFilter !== 'all' || criticalityFilter !== 'all';
+  const filtersActive = filtersAreActive(inventoryFilters);
 
   const riskItems = buildRiskItems(services, blastRadius, recoveryPoints);
 
