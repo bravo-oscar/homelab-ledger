@@ -12,6 +12,7 @@ import { DashboardNextActions, type DashboardNextAction } from './components/Das
 import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
 import { DashboardRiskRadar } from './components/DashboardRiskRadar.js';
 import { InventoryFocusPanel } from './components/InventoryFocusPanel.js';
+import { LabDataQualityPanel } from './components/LabDataQualityPanel.js';
 import { InventoryHostList } from './components/InventoryHostList.js';
 import { InventoryServiceList } from './components/InventoryServiceList.js';
 import { DiscoveryView } from './components/DiscoveryView.js';
@@ -30,6 +31,7 @@ import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectS
 import { checkToForm, hostToForm, serviceToForm } from './lib/formMappers.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from './lib/formPayloads.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
+import { buildLabQualityReport } from './lib/labQuality.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
@@ -450,6 +452,7 @@ function App() {
   const filtersActive = filtersAreActive(inventoryFilters);
 
   const riskItems = buildRiskItems(services, blastRadius, recoveryPoints);
+  const labQualityReport = buildLabQualityReport({ hosts, services, checks, dependencies, recoveryPoints, candidates });
 
   const nextActions = [
     incidents.filter(incident => incident.status === 'open').length > 0 ? { level: 'down', title: 'Review open incidents', detail: `${incidents.filter(incident => incident.status === 'open').length} ticket${incidents.filter(incident => incident.status === 'open').length === 1 ? '' : 's'} need a look before cleanup work.`, action: 'Open incidents', onClick: () => openIncidents('open') } : null,
@@ -479,6 +482,8 @@ function App() {
     {activeView === 'review' && <ReviewQueue groups={ticketGroups} unconfiguredCount={unconfiguredServices.length} adminControls={adminControls} onOpenService={showService} onEditService={editService} />}
 
     {activeView === 'dashboard' && <DashboardRiskRadar items={riskItems} onOpenRisk={(item) => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) setActiveView('recovery'); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }} />}
+
+    {activeView === 'dashboard' && <LabDataQualityPanel report={labQualityReport} adminControls={adminControls} onOpenImport={() => setActiveView('import')} onOpenDiscovery={() => setActiveView('discovery')} onOpenReview={() => setActiveView('review')} onOpenRecovery={() => setActiveView('recovery')} />}
 
     {activeView === 'dashboard' && adminControls && <AdminQuickActions onAddDevice={() => openAdminForNew('device')} onAddService={() => openAdminForNew('service')} onBulkImport={() => setActiveView('import')} onRunDiscovery={() => setActiveView('discovery')} onMapDependencies={() => setActiveView('relationships')} onAddRecoveryPoint={() => setActiveView('recovery')} />}
 

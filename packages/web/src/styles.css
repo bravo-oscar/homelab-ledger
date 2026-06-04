@@ -202,3 +202,11 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .stepList p { margin: 6px 0 0; color: #9fb4d8; }
 
 @media (max-width: 850px) { .actionList, .stepList, .ticketGroupGrid { grid-template-columns: 1fr; } }
+
+.qualityGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.qualityCard { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.42); padding: 12px; display: grid; gap: 8px; }
+.qualityCard p { margin: 0; color: #9fb4d8; font-size: .9rem; }
+.qualityBrief { margin-top: 12px; }
+.briefActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+@media (max-width: 1100px) { .qualityGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 850px) { .qualityGrid { grid-template-columns: 1fr; } .briefActions { justify-content: flex-start; } }

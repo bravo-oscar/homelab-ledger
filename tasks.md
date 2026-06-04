@@ -777,3 +777,22 @@ Goal: Continue API modularization by moving system/meta, import/export, and DNS 
 - Rollback: revert this commit.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:12 CDT
+
+---
+
+# Project: Homelab Ledger Lab Data Quality Dashboard
+Goal: Add a dashboard panel that turns incomplete lab data into a clear punch list for Bo's evening validation/fill-in work.
+
+## Progress
+- [x] Step 1: Add `labQuality` selector for inventory/check/recovery/dependency/route completeness -> Status: Done
+- [x] Step 2: Add selector tests for strong and sparse lab data -> Status: Done
+- [x] Step 3: Add `LabDataQualityPanel` dashboard component -> Status: Done
+- [x] Step 4: Wire panel into dashboard with actions to import/discovery/review/recovery -> Status: Done
+- [x] Step 5: Verify web tests, typecheck, and build -> Status: Done
+
+## State/Context
+- Files: `packages/web/src/lib/labQuality.ts`, `packages/web/src/lib/labQuality.test.ts`, `packages/web/src/components/LabDataQualityPanel.tsx`, `packages/web/src/main.tsx`, `packages/web/src/styles.css`.
+- Verification: `npm --workspace @homelab-ledger/web test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:20 CDT
