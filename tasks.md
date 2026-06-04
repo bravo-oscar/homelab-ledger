@@ -111,3 +111,22 @@ Goal: Begin using shared zod schemas in API route handlers for high-traffic CRUD
 - Verification: `npm run check` passed; `npm run build` passed; temp API smoke created a host and confirmed missing-name host payload returns HTTP 400.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:45 CDT
+
+---
+
+# Project: Homelab Ledger Web Decomposition First Cut
+Goal: Start reducing `packages/web/src/main.tsx` safely by extracting only types and pure UI helper functions.
+
+## Progress
+- [x] Step 1: Extract web API/domain types to `packages/web/src/types.ts` -> Status: Done
+- [x] Step 2: Extract pure formatting/status/proxy helpers to `packages/web/src/lib/ledgerUi.ts` -> Status: Done
+- [x] Step 3: Update `main.tsx` imports without changing UI behavior -> Status: Done
+- [x] Step 4: Verify typecheck and production build -> Status: Done
+
+## State/Context
+- `main.tsx` reduced from 739 lines to 602 lines.
+- Extracted helper file: `packages/web/src/lib/ledgerUi.ts`
+- Extracted types file: `packages/web/src/types.ts`
+- Verification: `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:50 CDT
