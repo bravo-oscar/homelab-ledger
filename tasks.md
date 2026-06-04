@@ -623,3 +623,21 @@ Goal: Move UI form-to-API payload normalization out of submit handlers into test
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:44 CDT
+
+---
+
+# Project: Homelab Ledger Form Mapper Extraction
+Goal: Move API-record-to-edit-form mapping out of edit handlers into tested helpers.
+
+## Progress
+- [x] Step 1: Add `packages/web/src/lib/formMappers.ts` for host/service/check edit state -> Status: Done
+- [x] Step 2: Replace inline edit-handler object construction in `main.tsx` -> Status: Done
+- [x] Step 3: Add mapper tests -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/web/src/lib/formMappers.ts`, `packages/web/src/lib/formMappers.test.ts`, `packages/web/src/main.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:50 CDT

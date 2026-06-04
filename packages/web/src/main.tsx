@@ -27,6 +27,7 @@ import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
 import { serviceTarget } from './lib/ledgerUi.js';
 import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
+import { checkToForm, hostToForm, serviceToForm } from './lib/formMappers.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from './lib/formPayloads.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
@@ -128,11 +129,7 @@ function App() {
     setActiveView('admin');
     cancelServiceEdit();
     setEditingHostId(host.id);
-    setHostForm({
-      name: host.name ?? '', hostname: host.hostname ?? '', ip_address: host.ip_address ?? '',
-      kind: host.kind ?? 'unknown', environment: host.environment ?? 'homelab',
-      criticality: host.criticality ?? 'normal', parent_host_id: host.parent_host_id ? String(host.parent_host_id) : '', notes: host.notes ?? ''
-    });
+    setHostForm(hostToForm(host));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -153,13 +150,7 @@ function App() {
     setActiveView('admin');
     cancelHostEdit();
     setEditingServiceId(service.id);
-    setServiceForm({
-      host_id: service.host_id ? String(service.host_id) : '', name: service.name ?? '',
-      kind: service.kind ?? 'web', url: service.url ?? '', port: service.port ? String(service.port) : '',
-      criticality: service.criticality ?? 'normal', backup_policy: service.backup_policy ?? '',
-      backup_method: service.backup_method ?? '', snapshot_policy: service.snapshot_policy ?? '', rollback_plan: service.rollback_plan ?? '',
-      runbook: service.runbook ?? '', desired_hostname: service.desired_hostname ?? '', exposure: service.exposure ?? 'lan', proxy_mode: service.proxy_mode ?? 'caddy', tls_mode: service.tls_mode ?? 'caddy_public_cert', target_scheme: service.target_scheme ?? '', target_host: service.target_host ?? '', target_port: service.target_port ? String(service.target_port) : '', notes: service.notes ?? ''
-    });
+    setServiceForm(serviceToForm(service));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -206,7 +197,7 @@ function App() {
 
   function editCheck(check: Check) {
     setEditingCheckId(check.id);
-    setCheckForm({ service_id: String(check.service_id), kind: check.kind, target: check.target, interval_seconds: String(check.interval_seconds), enabled: check.enabled === 1 });
+    setCheckForm(checkToForm(check));
     setActiveView('monitoring');
   }
 
@@ -226,9 +217,6 @@ function App() {
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete check'); }
     finally { setBusy(null); }
   }
-
-
-
 
 
 
