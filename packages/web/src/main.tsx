@@ -25,7 +25,7 @@ import { RelationshipsView } from './components/RelationshipsView.js';
 import { ReviewQueue, type ReviewTicketGroup } from './components/ReviewQueue.js';
 import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
-import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, proxyWarnings, recoveryStatus, scanSizeHint, serviceTarget, slugifyHostname, statusClass, transportBadge } from './lib/ledgerUi.js';
+import { proxyWarnings, recoveryStatus, serviceTarget, slugifyHostname } from './lib/ledgerUi.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
 

@@ -553,3 +553,18 @@ Goal: Make GitHub Actions run the new workspace test suite before check/build.
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604` for the broader sprint, or revert this commit for CI-only rollback.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:16 CDT
+
+---
+
+# Project: Homelab Ledger Main Import Cleanup
+Goal: Remove stale helper imports left behind after moving feature views into components.
+
+## Progress
+- [x] Step 1: Trim `main.tsx` helper imports to only derived-data helpers still used there -> Status: Done
+- [x] Step 2: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- `main.tsx` now imports only `proxyWarnings`, `recoveryStatus`, `serviceTarget`, and `slugifyHostname` from `ledgerUi`.
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:18 CDT
