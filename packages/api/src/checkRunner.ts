@@ -1,12 +1,42 @@
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
+import pLimit from 'p-limit';
 import { db } from './db.js';
 
 type CheckKind = 'http' | 'tcp' | 'smtp';
 type CheckRow = { id: number; service_id: number; kind: CheckKind; target: string; service_name: string; tls_mode: string; desired_hostname?: string };
 type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
 type ParsedSocketTarget = { host: string; port: number };
+type ScheduledChecksHandle = { stop: () => void };
+type CheckRunnerStatus = {
+  intervalMs: number;
+  schedulerDisabled: boolean;
+  lastStartedAt: string | null;
+  lastCompletedAt: string | null;
+  lastError: string | null;
+};
+
+let currentIntervalMs = Number(process.env.CHECK_INTERVAL_MS ?? 300_000);
+let lastStartedAt: string | null = null;
+let lastCompletedAt: string | null = null;
+let lastError: string | null = null;
+
+function checkConcurrency() {
+  const parsed = Number(process.env.CHECK_CONCURRENCY ?? 8);
+  if (!Number.isInteger(parsed) || parsed < 1) return 8;
+  return parsed;
+}
+
+export function getCheckRunnerStatus(): CheckRunnerStatus {
+  return {
+    intervalMs: currentIntervalMs,
+    schedulerDisabled: process.env.DISABLE_SCHEDULER === 'true',
+    lastStartedAt,
+    lastCompletedAt,
+    lastError
+  };
+}
 
 function socketTargetForService(service: { url?: string | null; port?: number | null; host_ip?: string | null; hostname?: string | null }) {
   if (!service.port) return null;
@@ -226,6 +256,7 @@ async function runSingleCheck(check: CheckRow) {
 }
 
 export async function runChecks() {
+  lastStartedAt = new Date().toISOString();
   syncUrlChecks();
 
   const checks = db.prepare(`
@@ -235,34 +266,51 @@ export async function runChecks() {
     WHERE checks.enabled = 1 AND checks.kind IN ('http', 'tcp', 'smtp')
   `).all() as CheckRow[];
 
-  const results = [];
-  for (const check of checks) results.push(await runSingleCheck(check));
+  try {
+    const limit = pLimit(checkConcurrency());
+    const results = await Promise.all(checks.map(check => limit(() => runSingleCheck(check))));
 
-  const byService = new Map<number, typeof results>();
-  for (const result of results) {
-    byService.set(result.serviceId, [...(byService.get(result.serviceId) ?? []), result]);
+    const byService = new Map<number, typeof results>();
+    for (const result of results) {
+      byService.set(result.serviceId, [...(byService.get(result.serviceId) ?? []), result]);
+    }
+
+    const updateService = db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    for (const [serviceId, serviceResults] of byService) {
+      const status = worstStatus(serviceResults.map(result => result.status));
+      const message = serviceResults.map(result => `${result.status}: ${result.message}`).join(' | ');
+      const serviceName = serviceResults[0]?.service ?? 'Unknown service';
+      updateService.run(status, serviceId);
+      recordIncidentState(serviceId, serviceName, status, message);
+    }
+
+    lastCompletedAt = new Date().toISOString();
+    lastError = null;
+    return { ran: results.length, results };
+  } catch (error) {
+    lastError = error instanceof Error ? error.message : 'Unknown check runner error';
+    throw error;
   }
-
-  const updateService = db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
-  for (const [serviceId, serviceResults] of byService) {
-    const status = worstStatus(serviceResults.map(result => result.status));
-    const message = serviceResults.map(result => `${result.status}: ${result.message}`).join(' | ');
-    const serviceName = serviceResults[0]?.service ?? 'Unknown service';
-    updateService.run(status, serviceId);
-    recordIncidentState(serviceId, serviceName, status, message);
-  }
-
-  return { ran: results.length, results }; 
 }
 
 export const runHttpChecks = runChecks;
 
-export function startScheduledChecks(intervalMs = Number(process.env.CHECK_INTERVAL_MS ?? 300_000)) {
-  if (process.env.DISABLE_SCHEDULER === 'true') return;
+export function startScheduledChecks(intervalMs = Number(process.env.CHECK_INTERVAL_MS ?? 300_000)): ScheduledChecksHandle | null {
+  currentIntervalMs = intervalMs;
+  if (process.env.DISABLE_SCHEDULER === 'true') return null;
 
-  setInterval(() => {
-    runChecks().catch((error) => {
-      console.error('scheduled check run failed', error);
-    });
+  let running = false;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    runChecks()
+      .catch((error) => {
+        console.error('scheduled check run failed', error);
+      })
+      .finally(() => {
+        running = false;
+      });
   }, intervalMs).unref();
+
+  return { stop: () => clearInterval(timer) };
 }

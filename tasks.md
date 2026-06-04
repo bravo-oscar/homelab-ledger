@@ -16,6 +16,10 @@ Goal: Turn the proven PBS restore test into durable backup posture tracking, the
 ## State/Context
 - Project path: `/home/claudio/.openclaw/workspace/projects/homelab-ledger`
 - Current proof: PBS backup/restore pipeline succeeded for LXC 100 restored to LXC 910.
+- Current rollout state, late 2026-06-03: PBS was restored from OVA, static IP restored to `10.2.3.4`, accidental root-disk datastore removed, larger datastore disk mounted at `/mnt/ugreen-pbs`, and datastore `UGREEN_PBS` recreated.
+- PVE storage ID `PBS` points to datastore `UGREEN_PBS` using token `proxmox@pbs!PBS-api`.
+- Tier 0 rollout (`103,107,117,129`) completed cleanly after datastore repair. Tier 1 rollout (`100,124,125,133`) landed; `134` was rerun after a signal interruption and still needs morning confirmation in PBS/Ledger.
+- Morning verification before calling rollout done: confirm `134`, confirm Ledger sees Tier 0/Tier 1 snapshots, run one non-destructive restore test, record restore proof in Ledger, then add scheduled backup jobs.
 - New doc: `docs/proxmox-pbs-backup-plan.md`
 - Safety: first connector must be read-only. No delete, prune, overwrite, or automated production restore.
 - Recommended order: PVE connector first, then PBS connector.
@@ -25,3 +29,26 @@ Goal: Turn the proven PBS restore test into durable backup posture tracking, the
 - `npm run check` passed after PBS snapshot connector/UI work.
 - `npm run build` passed after PBS snapshot connector/UI work.
 - Temp API smoke test passed for `/api/proxmox/dashboard` using a throwaway SQLite DB with connector env unset.
+
+---
+
+# Project: Homelab Ledger Phase 1 Hardening Quick Wins
+Goal: Land the first low-risk Phase 1 hardening changes from the 2026-06-04 north-star roadmap without clobbering the active PBS integration notes.
+
+## Progress
+- [x] Step 1: Inspect repo state and identify existing local edits -> Status: Done
+- [x] Step 2: Select first safe tranche: parallel checks, DB health/readiness/shutdown, hardcoded tier/domain config -> Status: Done
+- [x] Step 3: Install direct dependencies needed for implementation (`p-limit`, `pino`) -> Status: Done
+- [x] Step 4: Implement parallel check execution with configurable concurrency -> Status: Done
+- [x] Step 5: Implement pino logger config, DB-backed `/health`, `/ready`, and graceful SIGTERM/SIGINT -> Status: Done
+- [x] Step 6: Externalize workload tier VMIDs and proxy base domain -> Status: Done
+- [x] Step 7: Verify with `npm run check`, `npm run build`, and API smoke test -> Status: Done
+
+## State/Context
+- Project path: `/home/claudio/.openclaw/workspace/projects/homelab-ledger`
+- Existing uncommitted edits before this work: `docs/deployment.md`, `docs/proxmox-pbs-backup-plan.md`, and `tasks.md` contain PBS rollout notes. Do not overwrite them.
+- Roadmap source: `/home/claudio/.openclaw/media/inbound/homelab-ledger-roadmap---27f87a72-d2c9-4b5a-9a4b-8a70ed24d792.md`
+- Relevant source evidence inspected: `packages/api/src/checkRunner.ts:228-255` has serial check loop; `packages/api/src/server.ts:131` has shallow health; `packages/api/src/server.ts:807-811` starts scheduler/listener without shutdown; `packages/api/src/proxmoxClient.ts:84-92` hardcodes workload tiers; `packages/api/src/db.ts:198-199`, `packages/api/src/importer.ts:5-7`, and `packages/web/src/main.tsx:203` contain `sambo.pw` defaults.
+- Verification: `npm run check` passed; `npm run build` passed; temp API smoke returned 200 for `/health` and `/ready`; SIGTERM logged shutdown and exited.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:15 CDT

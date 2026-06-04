@@ -83,13 +83,22 @@ function errorMessage(result: ProxmoxFetchResult<unknown>) {
 
 function workloadTier(vmid: unknown) {
   const id = Number(vmid);
-  const tier0 = new Set([117, 129, 103, 107]);
-  const tier1 = new Set([100, 133, 124, 125, 134]);
-  const tier2 = new Set([120, 128, 106, 130]);
+  const tier0 = vmidSetFromEnv('WORKLOAD_TIER0_VMIDS');
+  const tier1 = vmidSetFromEnv('WORKLOAD_TIER1_VMIDS');
+  const tier2 = vmidSetFromEnv('WORKLOAD_TIER2_VMIDS');
   if (tier0.has(id)) return 'tier0';
   if (tier1.has(id)) return 'tier1';
   if (tier2.has(id)) return 'tier2';
   return 'unclassified';
+}
+
+function vmidSetFromEnv(name: string) {
+  return new Set(
+    String(process.env[name] ?? '')
+      .split(',')
+      .map(value => Number(value.trim()))
+      .filter(value => Number.isInteger(value))
+  );
 }
 
 function normalizeResource(resource: JsonObject) {

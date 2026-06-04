@@ -6,16 +6,18 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import { db, migrate, seed } from './db.js';
-import { runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
+import { getCheckRunnerStatus, runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 import { scanCidr } from './discoveryScanner.js';
 import { importInventoryCsv, importTemplate, previewInventoryCsv } from './importer.js';
 import { getProxmoxDashboard } from './proxmoxClient.js';
+import { loggerConfig } from './lib/logger.js';
 
 migrate();
 seed();
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: loggerConfig });
 await app.register(cors, { origin: true });
+const startedAt = Date.now();
 
 type ImportInput = { csv?: string };
 
@@ -128,7 +130,28 @@ app.setErrorHandler((error, _request, reply) => {
   reply.status(400).send({ error: message });
 });
 
-app.get('/health', async () => ({ ok: true, service: 'homelab-ledger-api' }));
+app.get('/health', async (_request, reply) => {
+  try {
+    db.prepare('SELECT 1').get();
+    return { ok: true, service: 'homelab-ledger-api', db: 'ok' };
+  } catch (error) {
+    reply.status(503);
+    return { ok: false, service: 'homelab-ledger-api', db: 'error', error: error instanceof Error ? error.message : 'Unknown DB error' };
+  }
+});
+
+app.get('/ready', async (_request, reply) => {
+  const status = getCheckRunnerStatus();
+  if (status.schedulerDisabled) return { ok: true, scheduler: 'disabled', checks: status };
+
+  const maxAgeMs = status.intervalMs * 3;
+  const completedAt = status.lastCompletedAt ? new Date(status.lastCompletedAt).getTime() : null;
+  const ageMs = completedAt ? Date.now() - completedAt : null;
+  const warming = !completedAt && Date.now() - startedAt <= maxAgeMs;
+  const ready = warming || (typeof ageMs === 'number' && ageMs <= maxAgeMs);
+  if (!ready) reply.status(503);
+  return { ok: ready, scheduler: ready ? 'ready' : 'stale', checkAgeMs: ageMs, checks: status };
+});
 
 app.get('/api/proxmox/dashboard', async () => getProxmoxDashboard());
 
@@ -804,8 +827,29 @@ if (existsSync(webDist)) {
   });
 }
 
-startScheduledChecks();
+const scheduledChecks = startScheduledChecks();
 
 const port = Number(process.env.PORT ?? 4010);
 const host = process.env.HOST ?? '127.0.0.1';
+const shutdown = async (signal: NodeJS.Signals) => {
+  app.log.info({ signal }, 'shutting down');
+  scheduledChecks?.stop();
+  await app.close();
+  db.close();
+};
+
+process.once('SIGTERM', () => {
+  shutdown('SIGTERM').catch(error => {
+    app.log.error(error, 'graceful shutdown failed');
+    process.exitCode = 1;
+  });
+});
+
+process.once('SIGINT', () => {
+  shutdown('SIGINT').catch(error => {
+    app.log.error(error, 'graceful shutdown failed');
+    process.exitCode = 1;
+  });
+});
+
 await app.listen({ port, host });

@@ -73,6 +73,10 @@ PBS_API_TOKEN_ID=claw@pbs!claw-api
 PBS_API_TOKEN_SECRET=REDACTED
 PBS_DATASTORE=UGREEN_PBS
 PROXMOX_ALLOW_SELF_SIGNED=true
+PROXY_BASE_DOMAIN=example.lab
+WORKLOAD_TIER0_VMIDS=101,102
+WORKLOAD_TIER1_VMIDS=201,202
+WORKLOAD_TIER2_VMIDS=301,302
 ```
 
 Then restart:
@@ -81,7 +85,7 @@ Then restart:
 sudo systemctl restart homelab-ledger
 ```
 
-The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, and PBS version reachability. It does not trigger backups, restores, pruning, deletes, or writes.
+The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, PBS datastore status, and PBS datastore snapshots from `PBS_DATASTORE`. It does not trigger backups, restores, pruning, deletes, or writes.
 
 ## Data
 
