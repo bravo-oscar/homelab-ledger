@@ -164,3 +164,18 @@ Goal: Add a minimal test harness for extracted pure web helpers before larger UI
 - Verification: web Vitest passed 6 tests; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:52 CDT
+
+---
+
+# Project: Homelab Ledger Web JSX Artifact Cleanup
+Goal: Remove stray diff-marker text from the Infrastructure view.
+
+## Progress
+- [x] Step 1: Remove literal `+` text before Critical Risks panel -> Status: Done
+- [x] Step 2: Verify web tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- File fixed: `packages/web/src/main.tsx`
+- Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:58 CDT
