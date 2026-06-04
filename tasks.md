@@ -732,7 +732,7 @@ Goal: Continue API modularization by moving discovery scan/candidate/import rout
 
 ## State/Context
 - Files: `packages/api/src/routes/discovery.ts`, `packages/api/src/server.ts`
-- Verification: `npm run check` passed after tail reconstruction; `npm test` passed; `npm run build` passed.
+- Verification: `npm run check` passed after tail reconstruction; `npm test` passed; `npm run build` passed; built direct-run smoke passed via `node packages/api/dist/server.js` with `/health` OK.
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
-- Last Heartbeat Update: 2026-06-04 15:21 CDT
+- Last Heartbeat Update: 2026-06-04 15:23 CDT
