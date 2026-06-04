@@ -4,57 +4,22 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
-import {
-  recoveryPointInputSchema,
-  type RecoveryPointInput
-} from '@homelab-ledger/shared';
 import { db, migrate, seed } from './db.js';
 import { startScheduledChecks } from './checkRunner.js';
 import { loggerConfig } from './lib/logger.js';
 import { recordAudit } from './lib/audit.js';
+import { registerBackupRoutes } from './routes/backup.js';
 import { registerCheckRoutes } from './routes/checks.js';
 import { registerDiscoveryRoutes } from './routes/discovery.js';
 import { registerDnsRoutes } from './routes/dns.js';
 import { registerHostRoutes } from './routes/hosts.js';
 import { registerImportExportRoutes } from './routes/importExport.js';
+import { registerIncidentsRoutes } from './routes/incidents.js';
+import { registerRecoveryRoutes } from './routes/recovery.js';
+import { registerRelationshipsRoutes } from './routes/relationships.js';
+import { registerRisksRoutes } from './routes/risks.js';
 import { registerServiceRoutes } from './routes/services.js';
 import { registerSystemRoutes } from './routes/system.js';
-
-type BackupSourceInput = {
-  name?: string;
-  kind?: string;
-  endpoint?: string;
-  status?: string;
-  last_synced_at?: string | null;
-  notes?: string;
-};
-
-type BackupArtifactInput = {
-  source_id?: number;
-  service_id?: number | null;
-  external_id?: string;
-  workload_ref?: string;
-  kind?: string;
-  status?: string;
-  backup_started_at?: string | null;
-  backup_finished_at?: string | null;
-  size_bytes?: number | null;
-  verified_at?: string | null;
-  notes?: string;
-};
-
-type DependencyInput = {
-  service_id?: number;
-  depends_on_service_id?: number;
-  notes?: string;
-};
-
-function requiredString(value: unknown, field: string) {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new Error(`${field} is required`);
-  }
-  return value.trim();
-}
 
 export async function createApp(options: { serveStatic?: boolean; logger?: false } = {}) {
   const app = Fastify({ logger: options.logger === false ? false : loggerConfig });
@@ -93,284 +58,12 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
 
   await registerHostRoutes(app);
   await registerServiceRoutes(app);
-
-  app.get('/api/risks', async () => {
-    const rows = db.prepare(`
-      SELECT id, name, status, url, backup_policy, snapshot_policy, rollback_plan, runbook, last_check_message
-      FROM (
-        SELECT services.*,
-          (
-            SELECT check_results.message
-            FROM check_results
-            JOIN checks ON checks.id = check_results.check_id
-            WHERE checks.service_id = services.id
-            ORDER BY check_results.checked_at DESC
-            LIMIT 1
-          ) AS last_check_message
-        FROM services
-      )
-    `).all() as Array<{ id: number; name: string; status: string; url?: string; backup_policy: string; snapshot_policy: string; rollback_plan: string; runbook: string; last_check_message?: string }>;
-
-    const risks = [];
-    for (const service of rows) {
-      if (service.status === 'down') risks.push({ serviceId: service.id, level: 'down', message: `${service.name} is down` });
-      if (service.status === 'degraded') risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is degraded` });
-      if (service.url?.startsWith('http://')) risks.push({ serviceId: service.id, level: 'down', message: `${service.name} uses insecure HTTP` });
-      if (service.last_check_message?.includes('TLS_INVALID')) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} has a certificate issue` });
-      if (!service.backup_policy?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing backup notes` });
-      if (!service.snapshot_policy?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing snapshot policy` });
-      if (!service.rollback_plan?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing rollback plan` });
-      if (!service.runbook?.trim()) risks.push({ serviceId: service.id, level: 'degraded', message: `${service.name} is missing a runbook` });
-    }
-
-    const staleRecovery = db.prepare(`
-      SELECT recovery_points.*, services.id AS service_id, services.name AS service_name,
-        CAST(julianday('now') - julianday(recovery_points.verified_at) AS INTEGER) AS age_days
-      FROM recovery_points
-      LEFT JOIN services ON services.id = recovery_points.service_id
-      WHERE recovery_points.status IN ('stale', 'failed')
-        OR datetime(recovery_points.verified_at, '+' || recovery_points.review_after_days || ' days') < datetime('now')
-      ORDER BY recovery_points.verified_at ASC
-      LIMIT 25
-    `).all() as Array<{ service_id?: number; service_name?: string; label: string; status: string; age_days: number; review_after_days: number }>;
-    for (const point of staleRecovery) {
-      risks.push({ serviceId: point.service_id ?? null, level: point.status === 'failed' ? 'down' : 'degraded', message: `${point.service_name ?? 'Manual recovery point'}: ${point.label} needs recovery verification (${point.age_days}d old / ${point.review_after_days}d policy)` });
-    }
-
-    const staleArtifacts = db.prepare(`
-      SELECT backup_artifacts.*, services.id AS service_id, services.name AS service_name, backup_sources.name AS source_name,
-        CAST(julianday('now') - julianday(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS INTEGER) AS age_days
-      FROM backup_artifacts
-      JOIN backup_sources ON backup_sources.id = backup_artifacts.source_id
-      LEFT JOIN services ON services.id = backup_artifacts.service_id
-      WHERE backup_artifacts.status IN ('failed', 'stale')
-        OR datetime(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at), '+30 days') < datetime('now')
-      ORDER BY COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at) ASC
-      LIMIT 25
-    `).all() as Array<{ service_id?: number; service_name?: string; source_name: string; external_id: string; status: string; age_days: number }>;
-    for (const artifact of staleArtifacts) {
-      risks.push({ serviceId: artifact.service_id ?? null, level: artifact.status === 'failed' ? 'down' : 'degraded', message: `${artifact.service_name ?? artifact.source_name}: backup artifact ${artifact.external_id} needs review (${artifact.age_days}d old)` });
-    }
-    return risks;
-  });
-
-
-
-  app.get('/api/recovery-points', async () => {
-    return db.prepare(`
-      SELECT recovery_points.*, services.name AS service_name,
-        CAST(julianday('now') - julianday(recovery_points.verified_at) AS INTEGER) AS age_days,
-        datetime(recovery_points.verified_at, '+' || recovery_points.review_after_days || ' days') AS review_due_at,
-        CASE
-          WHEN recovery_points.status IN ('failed', 'stale') THEN recovery_points.status
-          WHEN datetime(recovery_points.verified_at, '+' || recovery_points.review_after_days || ' days') < datetime('now') THEN 'stale'
-          ELSE 'available'
-        END AS freshness_status
-      FROM recovery_points
-      LEFT JOIN services ON services.id = recovery_points.service_id
-      ORDER BY recovery_points.verified_at DESC
-      LIMIT 100
-    `).all();
-  });
-
-  app.post<{ Body: RecoveryPointInput }>('/api/recovery-points', async (request, reply) => {
-    const body = recoveryPointInputSchema.parse(request.body);
-    const label = body.label;
-    const result = db.prepare(`
-      INSERT INTO recovery_points (service_id, label, kind, status, artifact_ref, notes, verified_at, review_after_days)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      body.service_id || null,
-      label,
-      body.kind?.trim() || 'manual',
-      body.status?.trim() || 'available',
-      body.artifact_ref?.trim() || '',
-      body.notes?.trim() || '',
-      body.verified_at?.trim() || new Date().toISOString(),
-      body.review_after_days || 30
-    );
-    reply.status(201);
-    return db.prepare('SELECT * FROM recovery_points WHERE id = ?').get(result.lastInsertRowid);
-  });
-
-  app.post<{ Params: { id: string } }>('/api/recovery-points/:id/verify', async (request) => {
-    db.prepare("UPDATE recovery_points SET status = 'available', verified_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
-    return db.prepare('SELECT * FROM recovery_points WHERE id = ?').get(Number(request.params.id));
-  });
-
-  app.delete<{ Params: { id: string } }>('/api/recovery-points/:id', async (request) => {
-    db.prepare('DELETE FROM recovery_points WHERE id = ?').run(Number(request.params.id));
-    return { ok: true };
-  });
-
-  app.get('/api/backup-sources', async () => {
-    return db.prepare(`
-      SELECT backup_sources.*,
-        COUNT(backup_artifacts.id) AS artifact_count,
-        MAX(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS latest_artifact_at
-      FROM backup_sources
-      LEFT JOIN backup_artifacts ON backup_artifacts.source_id = backup_sources.id
-      GROUP BY backup_sources.id
-      ORDER BY backup_sources.name
-    `).all();
-  });
-
-  app.post<{ Body: BackupSourceInput }>('/api/backup-sources', async (request, reply) => {
-    const body = request.body;
-    const name = requiredString(body.name, 'name');
-    const result = db.prepare(`
-      INSERT INTO backup_sources (name, kind, endpoint, status, last_synced_at, notes)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(name) DO UPDATE SET
-        kind = excluded.kind,
-        endpoint = excluded.endpoint,
-        status = excluded.status,
-        last_synced_at = excluded.last_synced_at,
-        notes = excluded.notes,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(
-      name,
-      body.kind?.trim() || 'unknown',
-      body.endpoint?.trim() || '',
-      body.status?.trim() || 'unknown',
-      body.last_synced_at?.trim() || null,
-      body.notes?.trim() || ''
-    );
-    reply.status(201);
-    return db.prepare('SELECT * FROM backup_sources WHERE id = ?').get(result.lastInsertRowid)
-      ?? db.prepare('SELECT * FROM backup_sources WHERE name = ?').get(name);
-  });
-
-  app.get('/api/backup-artifacts', async () => {
-    return db.prepare(`
-      SELECT backup_artifacts.*, backup_sources.name AS source_name, services.name AS service_name,
-        CAST(julianday('now') - julianday(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS INTEGER) AS age_days
-      FROM backup_artifacts
-      JOIN backup_sources ON backup_sources.id = backup_artifacts.source_id
-      LEFT JOIN services ON services.id = backup_artifacts.service_id
-      ORDER BY COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at) DESC
-      LIMIT 200
-    `).all();
-  });
-
-  app.post<{ Body: BackupArtifactInput }>('/api/backup-artifacts', async (request, reply) => {
-    const body = request.body;
-    if (!body.source_id) throw new Error('source_id is required');
-    const externalId = requiredString(body.external_id, 'external_id');
-    const result = db.prepare(`
-      INSERT INTO backup_artifacts (source_id, service_id, external_id, workload_ref, kind, status, backup_started_at, backup_finished_at, size_bytes, verified_at, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(source_id, external_id) DO UPDATE SET
-        service_id = excluded.service_id,
-        workload_ref = excluded.workload_ref,
-        kind = excluded.kind,
-        status = excluded.status,
-        backup_started_at = excluded.backup_started_at,
-        backup_finished_at = excluded.backup_finished_at,
-        size_bytes = excluded.size_bytes,
-        verified_at = excluded.verified_at,
-        notes = excluded.notes,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(
-      body.source_id,
-      body.service_id || null,
-      externalId,
-      body.workload_ref?.trim() || '',
-      body.kind?.trim() || 'backup',
-      body.status?.trim() || 'available',
-      body.backup_started_at?.trim() || null,
-      body.backup_finished_at?.trim() || null,
-      body.size_bytes || null,
-      body.verified_at?.trim() || null,
-      body.notes?.trim() || ''
-    );
-    reply.status(201);
-    return db.prepare('SELECT * FROM backup_artifacts WHERE id = ?').get(result.lastInsertRowid)
-      ?? db.prepare('SELECT * FROM backup_artifacts WHERE source_id = ? AND external_id = ?').get(body.source_id, externalId);
-  });
-
-  app.post<{ Params: { id: string } }>('/api/backup-sources/:id/sync', async (request) => {
-    const id = Number(request.params.id);
-    db.prepare("UPDATE backup_sources SET status = 'sync-pending', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
-    return {
-      ok: true,
-      mode: 'manual-placeholder',
-      message: 'Read-only Proxmox/PBS sync is planned, but not wired yet. Source marked sync-pending so it appears in operator review.'
-    };
-  });
-
-  app.get('/api/dependencies', async () => {
-    return db.prepare(`
-      SELECT dependencies.*, services.name AS service_name, upstream.name AS depends_on_service_name
-      FROM dependencies
-      JOIN services ON services.id = dependencies.service_id
-      JOIN services AS upstream ON upstream.id = dependencies.depends_on_service_id
-      ORDER BY services.name, upstream.name
-    `).all();
-  });
-
-
-  app.get('/api/dependencies/blast-radius', async () => {
-    return db.prepare(`
-      WITH RECURSIVE impact(root_id, dependent_id, depth, path) AS (
-        SELECT depends_on_service_id, service_id, 1, printf('%d', service_id)
-        FROM dependencies
-        UNION ALL
-        SELECT impact.root_id, dependencies.service_id, impact.depth + 1, impact.path || ',' || dependencies.service_id
-        FROM dependencies
-        JOIN impact ON dependencies.depends_on_service_id = impact.dependent_id
-        WHERE impact.depth < 8 AND instr(impact.path, printf('%d', dependencies.service_id)) = 0
-      )
-      SELECT root.id AS service_id,
-        root.name AS service_name,
-        root.status AS service_status,
-        COUNT(DISTINCT impact.dependent_id) AS affected_count,
-        GROUP_CONCAT(DISTINCT affected.name) AS affected_services
-      FROM services AS root
-      LEFT JOIN impact ON impact.root_id = root.id
-      LEFT JOIN services AS affected ON affected.id = impact.dependent_id
-      GROUP BY root.id
-      HAVING affected_count > 0
-      ORDER BY affected_count DESC, root.name
-    `).all();
-  });
-
-  app.post<{ Body: DependencyInput }>('/api/dependencies', async (request, reply) => {
-    const body = request.body;
-    if (!body.service_id || !body.depends_on_service_id) throw new Error('service_id and depends_on_service_id are required');
-    if (body.service_id === body.depends_on_service_id) throw new Error('service cannot depend on itself');
-    const result = db.prepare(`
-      INSERT INTO dependencies (service_id, depends_on_service_id, notes)
-      VALUES (?, ?, ?)
-      ON CONFLICT(service_id, depends_on_service_id) DO UPDATE SET notes = excluded.notes
-    `).run(body.service_id, body.depends_on_service_id, body.notes?.trim() || '');
-    reply.status(201);
-    return db.prepare('SELECT * FROM dependencies WHERE id = ?').get(result.lastInsertRowid)
-      ?? db.prepare('SELECT * FROM dependencies WHERE service_id = ? AND depends_on_service_id = ?').get(body.service_id, body.depends_on_service_id);
-  });
-
-  app.delete<{ Params: { id: string } }>('/api/dependencies/:id', async (request) => {
-    db.prepare('DELETE FROM dependencies WHERE id = ?').run(Number(request.params.id));
-    return { ok: true };
-  });
-
-  app.get('/api/incidents', async () => {
-    return db.prepare(`
-      SELECT incidents.*, services.name AS service_name
-      FROM incidents
-      LEFT JOIN services ON services.id = incidents.service_id
-      ORDER BY incidents.opened_at DESC
-      LIMIT 50
-    `).all();
-  });
-
-  app.post<{ Params: { id: string } }>('/api/incidents/:id/resolve', async (request) => {
-    db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
-    return { ok: true };
-  });
-
+  await registerRisksRoutes(app);
+  await registerRecoveryRoutes(app);
+  await registerBackupRoutes(app);
+  await registerRelationshipsRoutes(app);
+  await registerIncidentsRoutes(app);
   await registerCheckRoutes(app);
-
   await registerDiscoveryRoutes(app);
 
   const __dirname = dirname(fileURLToPath(import.meta.url));

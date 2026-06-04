@@ -74,6 +74,36 @@ describe('API integration smoke', () => {
     expect(created.statusCode).toBe(201);
     expect(created.body.name).toBe('api-test-host');
 
+    const service = await jsonInject<{ id: number; name: string }>(api.app, '/api/services', { method: 'POST', body: { host_id: created.body.id, name: 'api-test-service', kind: 'web', url: 'http://127.0.0.1:1', criticality: 'high' } });
+    expect(service.statusCode).toBe(201);
+
+    const upstreamService = await jsonInject<{ id: number; name: string }>(api.app, '/api/services', { method: 'POST', body: { host_id: created.body.id, name: 'api-test-upstream', kind: 'network', url: 'https://127.0.0.1:2', criticality: 'critical' } });
+    expect(upstreamService.statusCode).toBe(201);
+
+    const check = await jsonInject<{ id: number }>(api.app, '/api/checks', { method: 'POST', body: { service_id: service.body.id, kind: 'http', target: 'http://127.0.0.1:1', interval_seconds: 60, enabled: true } });
+    expect(check.statusCode).toBe(201);
+
+    const recovery = await jsonInject<{ id: number; label: string }>(api.app, '/api/recovery-points', { method: 'POST', body: { service_id: service.body.id, label: 'api-test-snapshot', kind: 'snapshot', status: 'available', review_after_days: 7 } });
+    expect(recovery.statusCode).toBe(201);
+
+    const dependency = await jsonInject<{ id: number }>(api.app, '/api/dependencies', { method: 'POST', body: { service_id: service.body.id, depends_on_service_id: upstreamService.body.id, notes: 'smoke dependency' } });
+    expect(dependency.statusCode).toBe(201);
+
+    const backupSource = await jsonInject<{ id: number }>(api.app, '/api/backup-sources', { method: 'POST', body: { name: 'api-test-pbs', kind: 'pbs' } });
+    expect(backupSource.statusCode).toBe(201);
+
+    const backupArtifact = await jsonInject<{ id: number }>(api.app, '/api/backup-artifacts', { method: 'POST', body: { source_id: backupSource.body.id, service_id: service.body.id, external_id: 'vm/100/2026-06-04', kind: 'snapshot', status: 'available' } });
+    expect(backupArtifact.statusCode).toBe(201);
+
+    api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes) VALUES (?, 'api-test-incident', 'warning', 'open', '')").run(service.body.id);
+    const incidents = await jsonInject<Array<{ title: string }>>(api.app, '/api/incidents');
+    expect(incidents.statusCode).toBe(200);
+    expect(incidents.body.some(incident => incident.title === 'api-test-incident')).toBe(true);
+
+    const risks = await jsonInject<Array<{ serviceId: number; message: string }>>(api.app, '/api/risks');
+    expect(risks.statusCode).toBe(200);
+    expect(risks.body.some(risk => risk.message.includes('insecure HTTP'))).toBe(true);
+
     const audit = await jsonInject<Array<{ action: string; entity_type: string }>>(api.app, '/api/audit-log');
     expect(audit.statusCode).toBe(200);
     expect(audit.body.some(row => row.action === 'POST /api/hosts')).toBe(true);
@@ -93,9 +123,10 @@ describe('API integration smoke', () => {
     expect(dns.body.checked).toBe(1);
     expect(dns.body.results[0].status).toBe('missing');
 
-    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }> }>(api.app, '/api/export');
+    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }>; services: Array<{ name: string }> }>(api.app, '/api/export');
     expect(exported.statusCode).toBe(200);
     expect(exported.body.schemaVersion).toBe(1);
     expect(exported.body.hosts.some(host => host.name === 'api-test-host')).toBe(true);
+    expect(exported.body.services.some(item => item.name === 'api-test-service')).toBe(true);
   });
 });

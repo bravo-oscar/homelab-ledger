@@ -796,3 +796,25 @@ Goal: Add a dashboard panel that turns incomplete lab data into a clear punch li
 - Rollback: revert this commit.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:20 CDT
+
+---
+
+# Project: Homelab Ledger Remaining API Route Extraction
+Goal: Finish decomposing the remaining major API domains so `server.ts` is mostly bootstrapping and route registration.
+
+## Progress
+- [x] Step 1: Extract risks route module -> Status: Done
+- [x] Step 2: Extract recovery route module -> Status: Done
+- [x] Step 3: Extract backup source/artifact route module -> Status: Done
+- [x] Step 4: Extract relationship/dependency route module -> Status: Done
+- [x] Step 5: Extract incident route module -> Status: Done
+- [x] Step 6: Expand API integration smoke across service/check/recovery/dependency/backup/incident/risk routes -> Status: Done
+- [x] Step 7: Verify API tests, typecheck, and build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/routes/{risks,recovery,backup,relationships,incidents}.ts`, `packages/api/src/server.ts`, `packages/api/src/server.integration.test.ts`.
+- `server.ts` is now primarily app setup, hooks, route registration, static serving, and production start/shutdown.
+- Verification: `npm --workspace @homelab-ledger/api test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:31 CDT
