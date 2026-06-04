@@ -92,3 +92,22 @@ Goal: Start Phase 1 shared contract work with a dedicated workspace package, sha
 - Verification: `npm run check` passed; `npm run build` passed; temp API smoke `/health` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:37 CDT
+
+---
+
+# Project: Homelab Ledger Shared Schema API Validation
+Goal: Begin using shared zod schemas in API route handlers for high-traffic CRUD validation.
+
+## Progress
+- [x] Step 1: Import shared host/service/check/recovery schemas into API -> Status: Done
+- [x] Step 2: Validate host create/update bodies with `hostInputSchema` -> Status: Done
+- [x] Step 3: Validate service create/update bodies with `serviceInputSchema` -> Status: Done
+- [x] Step 4: Validate check create/update and recovery point create bodies -> Status: Done
+- [x] Step 5: Verify valid create succeeds and invalid host payload returns 400 -> Status: Done
+
+## State/Context
+- Runtime route validation now starts from `@homelab-ledger/shared` schemas.
+- Remaining follow-up: use shared schemas in web forms via react-hook-form/resolvers when that dependency is introduced.
+- Verification: `npm run check` passed; `npm run build` passed; temp API smoke created a host and confirmed missing-name host payload returns HTTP 400.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:45 CDT

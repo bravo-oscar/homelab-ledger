@@ -5,7 +5,17 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
-import { DEFAULT_DISCOVERY_PORTS_TEXT } from '@homelab-ledger/shared';
+import {
+  DEFAULT_DISCOVERY_PORTS_TEXT,
+  checkInputSchema,
+  hostInputSchema,
+  recoveryPointInputSchema,
+  serviceInputSchema,
+  type CheckInput,
+  type HostInput,
+  type RecoveryPointInput,
+  type ServiceInput
+} from '@homelab-ledger/shared';
 import { db, migrate, seed } from './db.js';
 import { getCheckRunnerStatus, runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 import { scanCidr } from './discoveryScanner.js';
@@ -24,28 +34,6 @@ const startedAt = Date.now();
 type ImportInput = { csv?: string };
 
 type DnsVerifyInput = { records?: Array<{ hostname?: string; expectedIp?: string }> };
-
-type HostInput = {
-  name?: string;
-  hostname?: string;
-  ip_address?: string;
-  kind?: string;
-  environment?: string;
-  criticality?: string;
-  parent_host_id?: number | null;
-  notes?: string;
-};
-
-type RecoveryPointInput = {
-  service_id?: number | null;
-  label?: string;
-  kind?: string;
-  status?: string;
-  artifact_ref?: string;
-  notes?: string;
-  verified_at?: string;
-  review_after_days?: number | null;
-};
 
 type BackupSourceInput = {
   name?: string;
@@ -76,14 +64,6 @@ type DependencyInput = {
   notes?: string;
 };
 
-type CheckInput = {
-  service_id?: number;
-  kind?: string;
-  target?: string;
-  interval_seconds?: number;
-  enabled?: boolean | number;
-};
-
 type DiscoveryScanInput = {
   cidr?: string;
   ports?: number[] | string;
@@ -94,28 +74,6 @@ type DiscoveryCandidateInput = {
   hostname?: string;
   open_ports?: string;
   guessed_kind?: string;
-  notes?: string;
-};
-
-type ServiceInput = {
-  host_id?: number | null;
-  name?: string;
-  kind?: string;
-  url?: string;
-  port?: number | null;
-  criticality?: string;
-  backup_policy?: string;
-  backup_method?: string;
-  snapshot_policy?: string;
-  rollback_plan?: string;
-  runbook?: string;
-  desired_hostname?: string;
-  exposure?: string;
-  proxy_mode?: string;
-  tls_mode?: string;
-  target_scheme?: string;
-  target_host?: string;
-  target_port?: number | null;
   notes?: string;
 };
 
@@ -262,8 +220,8 @@ app.get('/api/hosts', async () => {
 });
 
 app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
-  const body = request.body;
-  const name = requiredString(body.name, 'name');
+  const body = hostInputSchema.parse(request.body);
+  const name = body.name;
   const result = db.prepare(`
     INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -282,9 +240,9 @@ app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
 });
 
 app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (request) => {
-  const body = request.body;
+  const body = hostInputSchema.parse(request.body);
   const id = Number(request.params.id);
-  const name = requiredString(body.name, 'name');
+  const name = body.name;
   db.prepare(`
     UPDATE hosts
     SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, parent_host_id = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
@@ -334,9 +292,9 @@ app.get('/api/services', async () => {
 });
 
 app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
-  const body = request.body;
-  const name = requiredString(body.name, 'name');
-  const url = body.url?.trim() || null;
+  const body = serviceInputSchema.parse(request.body);
+  const name = body.name;
+  const url = body.url || null;
   const result = db.prepare(`
     INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, desired_hostname, exposure, proxy_mode, tls_mode, target_scheme, target_host, target_port, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -374,9 +332,9 @@ app.post<{ Body: ServiceInput }>('/api/services', async (request, reply) => {
 });
 
 app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', async (request) => {
-  const body = request.body;
+  const body = serviceInputSchema.parse(request.body);
   const id = Number(request.params.id);
-  const name = requiredString(body.name, 'name');
+  const name = body.name;
   db.prepare(`
     UPDATE services
     SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, backup_method = ?, snapshot_policy = ?, rollback_plan = ?, runbook = ?, desired_hostname = ?, exposure = ?, proxy_mode = ?, tls_mode = ?, target_scheme = ?, target_host = ?, target_port = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
@@ -491,8 +449,8 @@ app.get('/api/recovery-points', async () => {
 });
 
 app.post<{ Body: RecoveryPointInput }>('/api/recovery-points', async (request, reply) => {
-  const body = request.body;
-  const label = requiredString(body.label, 'label');
+  const body = recoveryPointInputSchema.parse(request.body);
+  const label = body.label;
   const result = db.prepare(`
     INSERT INTO recovery_points (service_id, label, kind, status, artifact_ref, notes, verified_at, review_after_days)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -728,9 +686,8 @@ app.get<{ Params: { id: string } }>('/api/services/:id/check-results', async (re
 });
 
 app.post<{ Body: CheckInput }>('/api/checks', async (request, reply) => {
-  const body = request.body;
-  if (!body.service_id) throw new Error('service_id is required');
-  const target = requiredString(body.target, 'target');
+  const body = checkInputSchema.parse(request.body);
+  const target = body.target;
   const result = db.prepare(`
     INSERT INTO checks (service_id, kind, target, interval_seconds, enabled)
     VALUES (?, ?, ?, ?, ?)
@@ -740,10 +697,9 @@ app.post<{ Body: CheckInput }>('/api/checks', async (request, reply) => {
 });
 
 app.put<{ Params: { id: string }; Body: CheckInput }>('/api/checks/:id', async (request) => {
-  const body = request.body;
+  const body = checkInputSchema.parse(request.body);
   const id = Number(request.params.id);
-  if (!body.service_id) throw new Error('service_id is required');
-  const target = requiredString(body.target, 'target');
+  const target = body.target;
   db.prepare(`
     UPDATE checks
     SET service_id = ?, kind = ?, target = ?, interval_seconds = ?, enabled = ?
