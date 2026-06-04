@@ -397,3 +397,22 @@ Goal: Extract the admin-controls-hidden notice from `main.tsx` as a tiny present
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:56 CDT
+
+---
+
+# Project: Homelab Ledger Inventory List Components
+Goal: Take a larger refactor cut by extracting the inline Devices and Services inventory list blobs from `main.tsx`.
+
+## Progress
+- [x] Step 1: Create rollback tag `pre-big-ui-refactor-20260604` at safe point -> Status: Done
+- [x] Step 2: Extract `InventoryHostList` component -> Status: Done
+- [x] Step 3: Extract `InventoryServiceList` component -> Status: Done
+- [x] Step 4: Replace inline inventory list JSX with component calls -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Rollback tag: `pre-big-ui-refactor-20260604`
+- Components: `packages/web/src/components/InventoryHostList.tsx`, `packages/web/src/components/InventoryServiceList.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:59 CDT
