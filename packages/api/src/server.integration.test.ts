@@ -77,5 +77,25 @@ describe('API integration smoke', () => {
     const audit = await jsonInject<Array<{ action: string; entity_type: string }>>(api.app, '/api/audit-log');
     expect(audit.statusCode).toBe(200);
     expect(audit.body.some(row => row.action === 'POST /api/hosts')).toBe(true);
+
+    const template = await api.app.inject({ method: 'GET', url: '/api/import/template.csv' });
+    expect(template.statusCode).toBe(200);
+    expect(template.headers['content-type']).toContain('text/csv');
+    expect(template.body).toContain('record_type,device_name');
+
+    const csv = 'record_type,device_name,device_kind\ndevice,import-test,lxc\n';
+    const preview = await jsonInject<{ devices: number; creates: number; warnings: string[] }>(api.app, '/api/import/preview', { method: 'POST', body: { csv } });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.body).toMatchObject({ devices: 1, creates: 1, warnings: [] });
+
+    const dns = await jsonInject<{ checked: number; results: Array<{ hostname: string; status: string }> }>(api.app, '/api/dns/verify', { method: 'POST', body: { records: [{ hostname: 'invalid.localdomain.test', expectedIp: '127.0.0.1' }] } });
+    expect(dns.statusCode).toBe(200);
+    expect(dns.body.checked).toBe(1);
+    expect(dns.body.results[0].status).toBe('missing');
+
+    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }> }>(api.app, '/api/export');
+    expect(exported.statusCode).toBe(200);
+    expect(exported.body.schemaVersion).toBe(1);
+    expect(exported.body.hosts.some(host => host.name === 'api-test-host')).toBe(true);
   });
 });

@@ -757,3 +757,23 @@ Goal: Add a realistic but private-safe JSON lab profile workflow so Bo can valid
 - Rollback: revert this commit.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:04 CDT
+
+---
+
+# Project: Homelab Ledger System Import DNS Route Extraction
+Goal: Continue API modularization by moving system/meta, import/export, and DNS routes out of `server.ts` with integration coverage.
+
+## Progress
+- [x] Step 1: Add `routes/system.ts` for health, readiness, Proxmox dashboard, audit log, and summary -> Status: Done
+- [x] Step 2: Add `routes/importExport.ts` for CSV template/preview/import and JSON export -> Status: Done
+- [x] Step 3: Add `routes/dns.ts` for DNS verification -> Status: Done
+- [x] Step 4: Replace inline blocks in `server.ts` with route registrations -> Status: Done
+- [x] Step 5: Expand integration smoke coverage for import template, import preview, DNS verify, and export -> Status: Done
+- [x] Step 6: Verify API tests, typecheck, and build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/routes/system.ts`, `packages/api/src/routes/importExport.ts`, `packages/api/src/routes/dns.ts`, `packages/api/src/server.ts`, `packages/api/src/server.integration.test.ts`.
+- Verification: `npm --workspace @homelab-ledger/api test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:12 CDT

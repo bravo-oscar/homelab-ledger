@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { resolve4 } from 'node:dns/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
@@ -10,19 +9,16 @@ import {
   type RecoveryPointInput
 } from '@homelab-ledger/shared';
 import { db, migrate, seed } from './db.js';
-import { getCheckRunnerStatus, startScheduledChecks } from './checkRunner.js';
-import { importInventoryCsv, importTemplate, previewInventoryCsv } from './importer.js';
-import { getProxmoxDashboard } from './proxmoxClient.js';
+import { startScheduledChecks } from './checkRunner.js';
 import { loggerConfig } from './lib/logger.js';
 import { recordAudit } from './lib/audit.js';
 import { registerCheckRoutes } from './routes/checks.js';
 import { registerDiscoveryRoutes } from './routes/discovery.js';
+import { registerDnsRoutes } from './routes/dns.js';
 import { registerHostRoutes } from './routes/hosts.js';
+import { registerImportExportRoutes } from './routes/importExport.js';
 import { registerServiceRoutes } from './routes/services.js';
-
-type ImportInput = { csv?: string };
-
-type DnsVerifyInput = { records?: Array<{ hostname?: string; expectedIp?: string }> };
+import { registerSystemRoutes } from './routes/system.js';
 
 type BackupSourceInput = {
   name?: string;
@@ -91,105 +87,9 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
     }
   });
 
-  app.get('/health', async (_request, reply) => {
-    try {
-      db.prepare('SELECT 1').get();
-      return { ok: true, service: 'homelab-ledger-api', db: 'ok' };
-    } catch (error) {
-      reply.status(503);
-      return { ok: false, service: 'homelab-ledger-api', db: 'error', error: error instanceof Error ? error.message : 'Unknown DB error' };
-    }
-  });
-
-  app.get('/ready', async (_request, reply) => {
-    const status = getCheckRunnerStatus();
-    if (status.schedulerDisabled) return { ok: true, scheduler: 'disabled', checks: status };
-
-    const maxAgeMs = status.intervalMs * 3;
-    const completedAt = status.lastCompletedAt ? new Date(status.lastCompletedAt).getTime() : null;
-    const ageMs = completedAt ? Date.now() - completedAt : null;
-    const warming = !completedAt && Date.now() - startedAt <= maxAgeMs;
-    const ready = warming || (typeof ageMs === 'number' && ageMs <= maxAgeMs);
-    if (!ready) reply.status(503);
-    return { ok: ready, scheduler: ready ? 'ready' : 'stale', checkAgeMs: ageMs, checks: status };
-  });
-
-  app.get('/api/proxmox/dashboard', async () => getProxmoxDashboard());
-
-  app.get('/api/audit-log', async () => db.prepare(`
-    SELECT id, occurred_at, actor, source, action, entity_type, entity_id, request_id, notes
-    FROM audit_log
-    ORDER BY occurred_at DESC, id DESC
-    LIMIT 200
-  `).all());
-
-  app.get('/api/import/template.csv', async (_request, reply) => {
-    reply.header('content-type', 'text/csv; charset=utf-8');
-    reply.header('content-disposition', 'attachment; filename="homelab-ledger-import-template.csv"');
-    return importTemplate;
-  });
-
-  app.post<{ Body: ImportInput }>('/api/import/preview', async (request) => {
-    const csv = requiredString(request.body.csv, 'csv');
-    return previewInventoryCsv(csv);
-  });
-
-  app.post<{ Body: ImportInput }>('/api/import/inventory', async (request) => {
-    const csv = requiredString(request.body.csv, 'csv');
-    return importInventoryCsv(csv);
-  });
-
-  app.get('/api/export', async (_request, reply) => {
-    const exportedAt = new Date().toISOString();
-    const data = {
-      schemaVersion: 1,
-      exportedAt,
-      hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
-      services: db.prepare('SELECT * FROM services ORDER BY id').all(),
-      discoveryCandidates: db.prepare('SELECT * FROM discovery_candidates ORDER BY id').all(),
-      checks: db.prepare('SELECT * FROM checks ORDER BY id').all(),
-      dependencies: db.prepare('SELECT * FROM dependencies ORDER BY id').all(),
-      incidents: db.prepare('SELECT * FROM incidents ORDER BY id').all(),
-      recoveryPoints: db.prepare('SELECT * FROM recovery_points ORDER BY id').all(),
-      backupSources: db.prepare('SELECT * FROM backup_sources ORDER BY id').all(),
-      backupArtifacts: db.prepare('SELECT * FROM backup_artifacts ORDER BY id').all()
-    };
-    reply.header('content-type', 'application/json');
-    reply.header('content-disposition', `attachment; filename="homelab-ledger-export-${exportedAt.slice(0, 10)}.json"`);
-    return data;
-  });
-
-  app.post<{ Body: DnsVerifyInput }>('/api/dns/verify', async (request) => {
-    const records = request.body.records ?? [];
-    if (!Array.isArray(records)) throw new Error('records must be an array');
-    const uniqueRecords = new Map<string, string>();
-    for (const record of records) {
-      const hostname = record.hostname?.trim().toLowerCase();
-      if (!hostname) continue;
-      uniqueRecords.set(hostname, record.expectedIp?.trim() || '');
-    }
-
-    const results = [];
-    for (const [hostname, expectedIp] of uniqueRecords) {
-      try {
-        const addresses = await resolve4(hostname);
-        const matches = Boolean(expectedIp && addresses.includes(expectedIp));
-        results.push({ hostname, expectedIp, addresses, status: expectedIp ? matches ? 'ok' : 'drift' : 'observed' });
-      } catch (error) {
-        results.push({ hostname, expectedIp, addresses: [], status: 'missing', error: error instanceof Error ? error.message : 'DNS lookup failed' });
-      }
-    }
-    return { checked: results.length, results };
-  });
-
-  app.get('/api/summary', async () => {
-    const hosts = db.prepare('SELECT COUNT(*) as count FROM hosts').get();
-    const services = db.prepare('SELECT COUNT(*) as count FROM services').get();
-    const openIncidents = db.prepare("SELECT COUNT(*) as count FROM incidents WHERE status = 'open'").get();
-    const statuses = db.prepare('SELECT status, COUNT(*) as count FROM services GROUP BY status ORDER BY status').all();
-    const critical = db.prepare("SELECT COUNT(*) as count FROM services WHERE criticality IN ('critical', 'high')").get();
-    return { hosts, services, openIncidents, critical, statuses };
-  });
+  await registerSystemRoutes(app, startedAt);
+  await registerImportExportRoutes(app);
+  await registerDnsRoutes(app);
 
   await registerHostRoutes(app);
   await registerServiceRoutes(app);
