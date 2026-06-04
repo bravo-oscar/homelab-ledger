@@ -347,3 +347,20 @@ Goal: Extract dashboard admin quick actions from `main.tsx`.
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:50 CDT
+
+---
+
+# Project: Homelab Ledger Review Queue and Inventory Toolbar Components
+Goal: Use the reset-window sprint to peel two safe presentational components out of `main.tsx`.
+
+## Progress
+- [x] Step 1: Extract `ReviewQueue` component and ticket group type -> Status: Done
+- [x] Step 2: Extract `InventoryToolbar` component -> Status: Done
+- [x] Step 3: Wire callbacks through props without changing behavior -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Components: `packages/web/src/components/ReviewQueue.tsx`, `packages/web/src/components/InventoryToolbar.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:53 CDT
