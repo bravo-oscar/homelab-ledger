@@ -467,3 +467,20 @@ Goal: Move check management and checks list rendering out of `main.tsx`.
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604`
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:06 CDT
+
+---
+
+# Project: Homelab Ledger Discovery View Component
+Goal: Move guarded scan, candidate form, and candidate list out of `main.tsx`.
+
+## Progress
+- [x] Step 1: Extract `DiscoveryView` with scan/candidate forms and candidate review list -> Status: Done
+- [x] Step 2: Preserve import/ignore/open-device/add-service behavior through callbacks -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/DiscoveryView.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604`
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:08 CDT
