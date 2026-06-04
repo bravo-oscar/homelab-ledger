@@ -502,3 +502,21 @@ Goal: Move bulk import and recovery point feature views out of `main.tsx`.
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604`
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:10 CDT
+
+---
+
+# Project: Homelab Ledger Relationships and Incidents View Components
+Goal: Move dependency/blast-radius and incident ticket views out of `main.tsx`.
+
+## Progress
+- [x] Step 1: Extract `RelationshipsView` with dependency form, blast radius, and dependency list -> Status: Done
+- [x] Step 2: Extract `IncidentsView` with filter tabs and resolve action -> Status: Done
+- [x] Step 3: Wire relationship and incident callbacks through props -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Components: `packages/web/src/components/RelationshipsView.tsx`, `packages/web/src/components/IncidentsView.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604`
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:12 CDT
