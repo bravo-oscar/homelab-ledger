@@ -1,29 +1,13 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { DEFAULT_DISCOVERY_PORTS_TEXT, DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
+import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import type { BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import { jsonFetch } from './lib/api.js';
 import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, proxyWarnings, recoveryStatus, scanSizeHint, serviceTarget, slugifyHostname, statusClass, transportBadge } from './lib/ledgerUi.js';
+import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
 
-const API = import.meta.env.VITE_API_URL ?? '';
 const PROXY_BASE_DOMAIN = import.meta.env.VITE_PROXY_BASE_DOMAIN ?? DEFAULT_PROXY_BASE_DOMAIN;
-
-const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environment: 'homelab', criticality: 'normal', parent_host_id: '', notes: '' };
-const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', desired_hostname: '', exposure: 'lan', proxy_mode: 'caddy', tls_mode: 'caddy_public_cert', target_scheme: '', target_host: '', target_port: '', notes: '' };
-const emptyCheck = { service_id: '', kind: 'http', target: '', interval_seconds: '300', enabled: true };
-const emptyCandidate = { ip_address: '', hostname: '', open_ports: '[]', guessed_kind: 'unknown', notes: '' };
-const emptyScan = { cidr: '192.168.1.0/24', ports: DEFAULT_DISCOVERY_PORTS_TEXT };
-const emptyDependency = { service_id: '', depends_on_service_id: '', notes: '' };
-const emptyRecoveryPoint = { service_id: '', label: '', kind: 'snapshot', status: 'available', artifact_ref: '', verified_at: new Date().toISOString().slice(0, 10), review_after_days: '30', notes: '' };
-const importHint = 'Download the template, fill rows, upload the finished CSV, preview changes, then import. Paste is still available as a fallback. Devices are upserted by device_name. Services are upserted by service_name and link via service_device_name.';
-
-async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = init?.body ? { 'Content-Type': 'application/json', ...(init.headers ?? {}) } : init?.headers;
-  const response = await fetch(`${API}${path}`, { ...init, headers });
-  if (!response.ok) throw new Error((await response.json()).error ?? response.statusText);
-  return response.json();
-}
-
 
 function App() {
   const [summary, setSummary] = useState<Summary | null>(null);

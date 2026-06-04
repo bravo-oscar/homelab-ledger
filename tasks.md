@@ -130,3 +130,20 @@ Goal: Start reducing `packages/web/src/main.tsx` safely by extracting only types
 - Verification: `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:50 CDT
+
+---
+
+# Project: Homelab Ledger Web Decomposition Second Cut
+Goal: Continue reducing `packages/web/src/main.tsx` with behavior-preserving extraction.
+
+## Progress
+- [x] Step 1: Extract `jsonFetch` to `packages/web/src/lib/api.ts` -> Status: Done
+- [x] Step 2: Extract initial form state/import hint to `packages/web/src/state/initialForms.ts` -> Status: Done
+- [x] Step 3: Update `main.tsx` imports without changing UI behavior -> Status: Done
+- [x] Step 4: Verify typecheck and production build -> Status: Done
+
+## State/Context
+- `main.tsx` reduced from 602 lines to 586 lines in this slice.
+- Verification: `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:55 CDT
