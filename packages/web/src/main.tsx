@@ -8,6 +8,7 @@ import { DashboardMetrics } from './components/DashboardMetrics.js';
 import { DashboardNextActions, type DashboardNextAction } from './components/DashboardNextActions.js';
 import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
 import { DashboardRiskRadar, type DashboardRiskItem } from './components/DashboardRiskRadar.js';
+import { InventoryFocusPanel } from './components/InventoryFocusPanel.js';
 import { InventoryToolbar } from './components/InventoryToolbar.js';
 import { ReviewQueue, type ReviewTicketGroup } from './components/ReviewQueue.js';
 import { SideNav } from './components/SideNav.js';
@@ -441,8 +442,8 @@ function App() {
     const matchesSelected = selectedHostId === null || host.id === selectedHostId;
     return matchesSelected && haystack.includes(search.toLowerCase());
   });
-  const selectedHost = selectedHostId ? hosts.find(host => host.id === selectedHostId) : null;
-  const selectedService = selectedServiceId ? services.find(service => service.id === selectedServiceId) : null;
+  const selectedHost = selectedHostId ? hosts.find(host => host.id === selectedHostId) ?? null : null;
+  const selectedService = selectedServiceId ? services.find(service => service.id === selectedServiceId) ?? null : null;
   const selectedDependsOn = selectedService ? dependencies.filter(dep => dep.service_id === selectedService.id) : [];
   const selectedDependents = selectedService ? dependencies.filter(dep => dep.depends_on_service_id === selectedService.id) : [];
 
@@ -507,7 +508,7 @@ function App() {
 
     {activeView === 'inventory' && <InventoryToolbar search={search} statusFilter={statusFilter} criticalityFilter={criticalityFilter} adminControls={adminControls} filtersActive={filtersActive} onSearchChange={setSearch} onStatusFilterChange={setStatusFilter} onCriticalityFilterChange={setCriticalityFilter} onAddDevice={() => openAdminForNew('device')} onAddService={() => openAdminForNew('service')} onClearFilters={() => { setSearch(''); setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }} />}
 
-    {activeView === 'inventory' && (selectedHost || selectedService) && <section className="panel focusPanel"><div className="panelHeader"><h2>{selectedService ? selectedService.name : selectedHost?.name}</h2><span>Focused view</span></div>{selectedHost && <p className="muted">{selectedHost.kind} · {selectedHost.hostname || selectedHost.ip_address || 'no address'} · {selectedHost.criticality}{selectedHost.parent_host_name ? ` · runs on ${selectedHost.parent_host_name}` : ''}</p>}{selectedService && <div className="focusActions"><button onClick={() => void loadHistory(selectedService.id)}>Load check history</button>{adminControls && <button className="secondary" onClick={() => openAdminForService(selectedService)}>Edit service</button>}{selectedService.url && <a className="buttonLink secondaryLink" href={selectedService.url} target="_blank" rel="noreferrer">Open URL</a>}</div>}{selectedService?.last_check_message && <p className="checkMessage">{selectedService.last_check_message}</p>}{selectedService && <div className="dependencyContext"><div><strong>Depends on</strong>{selectedDependsOn.length ? selectedDependsOn.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.depends_on_service_id)}>{dep.depends_on_service_name}</button>) : <span className="muted">No upstream dependencies mapped.</span>}</div><div><strong>Impacts</strong>{selectedDependents.length ? selectedDependents.map(dep => <button key={dep.id} className="inlineLink" onClick={() => showService(dep.service_id)}>{dep.service_name}</button>) : <span className="muted">No downstream dependents mapped.</span>}</div></div>}{selectedService && histories[selectedService.id]?.length ? <ol className="historyList">{histories[selectedService.id].map(result => <li key={result.id}><span className={statusClass(result.status)}>{result.status}</span><span>{result.checked_at}</span><span>{result.latency_ms ?? '-'}ms</span><p>{result.message}</p></li>)}</ol> : selectedService ? <p className="muted">Click Load check history for recent probe details.</p> : null}</section>}
+    {activeView === 'inventory' && (selectedHost || selectedService) && <InventoryFocusPanel selectedHost={selectedHost} selectedService={selectedService} selectedDependsOn={selectedDependsOn} selectedDependents={selectedDependents} history={selectedService ? histories[selectedService.id] : undefined} adminControls={adminControls} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={openAdminForService} onShowService={showService} />}
 
     {activeView === 'dashboard' && <DashboardOperatorBrief adminControls={adminControls} openIncidents={incidents.filter(i => i.status === 'open').length} downServices={services.filter(service => service.status === 'down').length} staleRecoveryPoints={staleRecoveryPoints.length} unconfiguredServices={unconfiguredServices.length} proxyPlanItems={proxyPlanItems.length} onOpenIncidents={() => openIncidents('open')} onShowDownServices={() => showServices('down')} onOpenRecovery={() => setActiveView('recovery')} onOpenReview={() => setActiveView('review')} onOpenProxy={() => setActiveView('proxy')} />}
 

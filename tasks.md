@@ -364,3 +364,20 @@ Goal: Use the reset-window sprint to peel two safe presentational components out
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:53 CDT
+
+---
+
+# Project: Homelab Ledger Inventory Focus Panel Component
+Goal: Extract inventory selected-host/service focus panel from `main.tsx`.
+
+## Progress
+- [x] Step 1: Add `InventoryFocusPanel` component -> Status: Done
+- [x] Step 2: Preserve history/dependency/edit navigation callbacks -> Status: Done
+- [x] Step 3: Normalize selected host/service `find()` results to null for strict typing -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/InventoryFocusPanel.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:55 CDT
