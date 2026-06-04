@@ -147,3 +147,20 @@ Goal: Continue reducing `packages/web/src/main.tsx` with behavior-preserving ext
 - Verification: `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:55 CDT
+
+---
+
+# Project: Homelab Ledger Web Helper Test Harness
+Goal: Add a minimal test harness for extracted pure web helpers before larger UI refactors.
+
+## Progress
+- [x] Step 1: Add Vitest to the web workspace -> Status: Done
+- [x] Step 2: Add `npm --workspace @homelab-ledger/web test` script -> Status: Done
+- [x] Step 3: Cover status, formatting, proxy target/warning, cert, host health, and backup labels -> Status: Done
+- [x] Step 4: Verify test/check/build gates -> Status: Done
+
+## State/Context
+- Test file: `packages/web/src/lib/ledgerUi.test.ts`
+- Verification: web Vitest passed 6 tests; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:52 CDT
