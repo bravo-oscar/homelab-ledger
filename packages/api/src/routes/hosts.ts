@@ -1,0 +1,61 @@
+import type { FastifyInstance } from 'fastify';
+import { hostInputSchema, type HostInput } from '@homelab-ledger/shared';
+import { db } from '../db.js';
+
+export async function registerHostRoutes(app: FastifyInstance) {
+  app.get('/api/hosts', async () => {
+    return db.prepare(`
+      SELECT hosts.*, parent.name AS parent_host_name
+      FROM hosts
+      LEFT JOIN hosts AS parent ON parent.id = hosts.parent_host_id
+      ORDER BY hosts.name
+    `).all();
+  });
+
+  app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
+    const body = hostInputSchema.parse(request.body);
+    const name = body.name;
+    const result = db.prepare(`
+      INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      name,
+      body.hostname?.trim() || null,
+      body.ip_address?.trim() || null,
+      body.kind?.trim() || 'unknown',
+      body.environment?.trim() || 'homelab',
+      body.criticality?.trim() || 'normal',
+      body.parent_host_id || null,
+      body.notes?.trim() || ''
+    );
+    reply.status(201);
+    return db.prepare('SELECT * FROM hosts WHERE id = ?').get(result.lastInsertRowid);
+  });
+
+  app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (request) => {
+    const body = hostInputSchema.parse(request.body);
+    const id = Number(request.params.id);
+    const name = body.name;
+    db.prepare(`
+      UPDATE hosts
+      SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, parent_host_id = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(
+      name,
+      body.hostname?.trim() || null,
+      body.ip_address?.trim() || null,
+      body.kind?.trim() || 'unknown',
+      body.environment?.trim() || 'homelab',
+      body.criticality?.trim() || 'normal',
+      body.parent_host_id || null,
+      body.notes?.trim() || '',
+      id
+    );
+    return db.prepare('SELECT * FROM hosts WHERE id = ?').get(id);
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/hosts/:id', async (request) => {
+    db.prepare('DELETE FROM hosts WHERE id = ?').run(Number(request.params.id));
+    return { ok: true };
+  });
+}

@@ -8,11 +8,9 @@ import fastifyStatic from '@fastify/static';
 import {
   DEFAULT_DISCOVERY_PORTS_TEXT,
   checkInputSchema,
-  hostInputSchema,
   recoveryPointInputSchema,
   serviceInputSchema,
   type CheckInput,
-  type HostInput,
   type RecoveryPointInput,
   type ServiceInput
 } from '@homelab-ledger/shared';
@@ -23,6 +21,7 @@ import { importInventoryCsv, importTemplate, previewInventoryCsv } from './impor
 import { getProxmoxDashboard } from './proxmoxClient.js';
 import { loggerConfig } from './lib/logger.js';
 import { recordAudit } from './lib/audit.js';
+import { registerHostRoutes } from './routes/hosts.js';
 
 type ImportInput = { csv?: string };
 
@@ -208,61 +207,7 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
     return { hosts, services, openIncidents, critical, statuses };
   });
 
-  app.get('/api/hosts', async () => {
-    return db.prepare(`
-      SELECT hosts.*, parent.name AS parent_host_name
-      FROM hosts
-      LEFT JOIN hosts AS parent ON parent.id = hosts.parent_host_id
-      ORDER BY hosts.name
-    `).all();
-  });
-
-  app.post<{ Body: HostInput }>('/api/hosts', async (request, reply) => {
-    const body = hostInputSchema.parse(request.body);
-    const name = body.name;
-    const result = db.prepare(`
-      INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      name,
-      body.hostname?.trim() || null,
-      body.ip_address?.trim() || null,
-      body.kind?.trim() || 'unknown',
-      body.environment?.trim() || 'homelab',
-      body.criticality?.trim() || 'normal',
-      body.parent_host_id || null,
-      body.notes?.trim() || ''
-    );
-    reply.status(201);
-    return db.prepare('SELECT * FROM hosts WHERE id = ?').get(result.lastInsertRowid);
-  });
-
-  app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (request) => {
-    const body = hostInputSchema.parse(request.body);
-    const id = Number(request.params.id);
-    const name = body.name;
-    db.prepare(`
-      UPDATE hosts
-      SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, parent_host_id = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(
-      name,
-      body.hostname?.trim() || null,
-      body.ip_address?.trim() || null,
-      body.kind?.trim() || 'unknown',
-      body.environment?.trim() || 'homelab',
-      body.criticality?.trim() || 'normal',
-      body.parent_host_id || null,
-      body.notes?.trim() || '',
-      id
-    );
-    return db.prepare('SELECT * FROM hosts WHERE id = ?').get(id);
-  });
-
-  app.delete<{ Params: { id: string } }>('/api/hosts/:id', async (request) => {
-    db.prepare('DELETE FROM hosts WHERE id = ?').run(Number(request.params.id));
-    return { ok: true };
-  });
+  await registerHostRoutes(app);
 
   app.get('/api/services', async () => {
     return db.prepare(`

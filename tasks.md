@@ -661,3 +661,21 @@ Goal: Split API app construction from production listen/startup so tests can use
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:59 CDT
+
+---
+
+# Project: Homelab Ledger API Host Route Extraction
+Goal: Start modularizing API routes by moving host CRUD routes out of `server.ts`.
+
+## Progress
+- [x] Step 1: Add `packages/api/src/routes/hosts.ts` with `registerHostRoutes(app)` -> Status: Done
+- [x] Step 2: Remove host CRUD inline route block and shared host schema imports from `server.ts` -> Status: Done
+- [x] Step 3: Wire `await registerHostRoutes(app)` inside `createApp()` -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/routes/hosts.ts`, `packages/api/src/server.ts`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:04 CDT
