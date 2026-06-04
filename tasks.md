@@ -433,3 +433,20 @@ Goal: Move the read-only Proxmox/PBS infrastructure dashboard panels out of `mai
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604` returns to pre-big-refactor safe point.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:00 CDT
+
+---
+
+# Project: Homelab Ledger Proxy DNS View Component
+Goal: Move the full Proxy/DNS planning view out of `main.tsx` as one feature component.
+
+## Progress
+- [x] Step 1: Extract `ProxyDnsView` covering plan controls, summary, apply checklist, routes, and config previews -> Status: Done
+- [x] Step 2: Wire copy, DNS verification, proxy filter, service navigation, and edit callbacks through props -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/ProxyDnsView.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604`
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:04 CDT
