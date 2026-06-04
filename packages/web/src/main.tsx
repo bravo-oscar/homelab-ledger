@@ -2,6 +2,7 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import { AppHeader } from './components/AppHeader.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
 import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
@@ -491,7 +492,7 @@ function App() {
 
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
     <SideNav activeView={activeView} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(value => !value)} onNavigate={(view) => view === 'inventory' ? showHost(null) : setActiveView(view)} />
-    <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button className={adminControls ? 'activeTab' : 'secondary'} onClick={() => setAdminControls(value => !value)}>{adminControls ? 'Admin controls on' : 'Operator mode'}</button><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button>{adminControls && <button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button>}<a className="buttonLink" href="/api/export">Export JSON</a></div></header>
+    <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} onToggleAdminControls={() => setAdminControls(value => !value)} onRunChecks={runChecks} onSyncChecks={syncChecks} />
     {error && <section className="error">{error}</section>}
 
     <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />

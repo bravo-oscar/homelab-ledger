@@ -212,3 +212,19 @@ Goal: Extract the side navigation and shared active-view type from `main.tsx`.
 - Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 10:00 CDT
+
+---
+
+# Project: Homelab Ledger App Header Component
+Goal: Extract the hero/header actions from `main.tsx`.
+
+## Progress
+- [x] Step 1: Move header rendering to `packages/web/src/components/AppHeader.tsx` -> Status: Done
+- [x] Step 2: Wire run-check, sync-check, and admin toggle callbacks through props -> Status: Done
+- [x] Step 3: Verify web tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component file: `packages/web/src/components/AppHeader.tsx`
+- Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 10:02 CDT

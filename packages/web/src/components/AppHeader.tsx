@@ -1,0 +1,24 @@
+type AppHeaderProps = {
+  adminControls: boolean;
+  running: boolean;
+  syncBusy: boolean;
+  onToggleAdminControls: () => void;
+  onRunChecks: () => void;
+  onSyncChecks: () => void;
+};
+
+export function AppHeader({ adminControls, running, syncBusy, onToggleAdminControls, onRunChecks, onSyncChecks }: AppHeaderProps) {
+  return <header className="hero">
+    <div>
+      <p className="eyebrow">Local-first HomeOps</p>
+      <h1>Homelab Ledger</h1>
+      <p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p>
+    </div>
+    <div className="actions">
+      <button className={adminControls ? 'activeTab' : 'secondary'} onClick={onToggleAdminControls}>{adminControls ? 'Admin controls on' : 'Operator mode'}</button>
+      <button onClick={onRunChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button>
+      {adminControls && <button className="secondary" onClick={onSyncChecks} disabled={syncBusy}>{syncBusy ? 'Syncing...' : 'Sync checks'}</button>}
+      <a className="buttonLink" href="/api/export">Export JSON</a>
+    </div>
+  </header>;
+}
