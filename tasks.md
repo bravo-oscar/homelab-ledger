@@ -484,3 +484,21 @@ Goal: Move guarded scan, candidate form, and candidate list out of `main.tsx`.
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604`
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:08 CDT
+
+---
+
+# Project: Homelab Ledger Import and Recovery View Components
+Goal: Move bulk import and recovery point feature views out of `main.tsx`.
+
+## Progress
+- [x] Step 1: Extract `BulkImportView` with upload/paste/preview/import UI -> Status: Done
+- [x] Step 2: Extract `RecoveryView` with recovery form and recovery point list -> Status: Done
+- [x] Step 3: Preserve import, preview, recovery verify/delete callbacks through props -> Status: Done
+- [x] Step 4: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Components: `packages/web/src/components/BulkImportView.tsx`, `packages/web/src/components/RecoveryView.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604`
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:10 CDT
