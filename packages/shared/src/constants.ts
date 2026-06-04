@@ -1,0 +1,3 @@
+export const DEFAULT_DISCOVERY_PORTS = [22, 53, 80, 443, 445, 587, 8006, 8080, 8443] as const;
+export const DEFAULT_DISCOVERY_PORTS_TEXT = DEFAULT_DISCOVERY_PORTS.join(',');
+export const DEFAULT_PROXY_BASE_DOMAIN = 'example.lab';

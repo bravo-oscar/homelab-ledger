@@ -4,6 +4,7 @@
   "private": true,
   "description": "Local-first HomeOps Control Center for homelabs.",
   "workspaces": [
+    "packages/shared",
     "packages/api",
     "packages/web"
   ],

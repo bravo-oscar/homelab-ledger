@@ -1,9 +1,10 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { DEFAULT_DISCOVERY_PORTS_TEXT, DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import './styles.css';
 
 const API = import.meta.env.VITE_API_URL ?? '';
-const PROXY_BASE_DOMAIN = import.meta.env.VITE_PROXY_BASE_DOMAIN ?? 'example.lab';
+const PROXY_BASE_DOMAIN = import.meta.env.VITE_PROXY_BASE_DOMAIN ?? DEFAULT_PROXY_BASE_DOMAIN;
 
 type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
 type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; notes: string; parent_host_id?: number; parent_host_name?: string };
@@ -30,7 +31,7 @@ const emptyHost = { name: '', hostname: '', ip_address: '', kind: 'lxc', environ
 const emptyService = { host_id: '', name: '', kind: 'web', url: '', port: '', criticality: 'normal', backup_policy: '', backup_method: '', snapshot_policy: '', rollback_plan: '', runbook: '', desired_hostname: '', exposure: 'lan', proxy_mode: 'caddy', tls_mode: 'caddy_public_cert', target_scheme: '', target_host: '', target_port: '', notes: '' };
 const emptyCheck = { service_id: '', kind: 'http', target: '', interval_seconds: '300', enabled: true };
 const emptyCandidate = { ip_address: '', hostname: '', open_ports: '[]', guessed_kind: 'unknown', notes: '' };
-const emptyScan = { cidr: '192.168.1.0/24', ports: '22,53,80,443,445,587,8006,8080,8443' };
+const emptyScan = { cidr: '192.168.1.0/24', ports: DEFAULT_DISCOVERY_PORTS_TEXT };
 const emptyDependency = { service_id: '', depends_on_service_id: '', notes: '' };
 const emptyRecoveryPoint = { service_id: '', label: '', kind: 'snapshot', status: 'available', artifact_ref: '', verified_at: new Date().toISOString().slice(0, 10), review_after_days: '30', notes: '' };
 const importHint = 'Download the template, fill rows, upload the finished CSV, preview changes, then import. Paste is still available as a fallback. Devices are upserted by device_name. Services are upserted by service_name and link via service_device_name.';

@@ -1,7 +1,8 @@
+import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import { db } from './db.js';
 import { syncUrlChecks } from './checkRunner.js';
 
-const proxyBaseDomain = process.env.PROXY_BASE_DOMAIN ?? 'example.lab';
+const proxyBaseDomain = process.env.PROXY_BASE_DOMAIN ?? DEFAULT_PROXY_BASE_DOMAIN;
 
 export const importTemplate = `record_type,device_name,device_hostname,device_ip_address,device_kind,device_environment,device_criticality,parent_device_name,device_notes,service_name,service_device_name,service_kind,service_url,service_port,service_criticality,desired_hostname,exposure,proxy_mode,tls_mode,target_scheme,target_host,target_port,backup_policy,backup_method,snapshot_policy,rollback_plan,runbook,service_notes
 device,pve1,pve1.${proxyBaseDomain},10.2.3.5,proxmox,homelab,critical,,Main Proxmox node,,,,,,,,,,,,

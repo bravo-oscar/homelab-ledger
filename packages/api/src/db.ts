@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import { type Migration, runMigrations } from './db/migrate.js';
 
 const dbPath = resolve(process.env.HOMELAB_LEDGER_DB ?? 'data/homelab-ledger.sqlite');
@@ -230,7 +231,7 @@ export function seed() {
     insertHost.run('Example VPS', 'example-vps', null, 'vps', 'production', 'normal', 'Demo public host.');
 
     const demoPort = Number(process.env.PORT ?? 4010);
-    const proxyBaseDomain = process.env.PROXY_BASE_DOMAIN ?? 'example.lab';
+    const proxyBaseDomain = process.env.PROXY_BASE_DOMAIN ?? DEFAULT_PROXY_BASE_DOMAIN;
     insertService.run(1, 'Homelab Ledger', 'web', `http://localhost:${demoPort}/health`, demoPort, 'normal', 'unknown', 'SQLite file under data/.', 'sqlite backup script', 'Backup before deploys.', 'Restore DB backup, git checkout known-good commit, restart service.', 'Restart the API service and inspect logs.', `homelab-ledger.${proxyBaseDomain}`, 'lan', 'caddy', 'caddy_public_cert', 'http', 'localhost', demoPort, 'This app.');
     insertService.run(3, 'Example Public Site', 'web', 'https://example.com/', 443, 'normal', 'unknown', 'Document production backup policy here.', 'provider snapshot/manual export', 'Snapshot before major updates.', 'Restore provider snapshot or redeploy last known-good build.', 'Check web server, app process, and DNS.', `example.${proxyBaseDomain}`, 'lan', 'caddy', 'caddy_public_cert', 'https', 'example.com', 443, 'Safe demo URL.');
 

@@ -72,3 +72,23 @@ Goal: Add rollback-friendly migration versioning and an audit log foundation as 
 - Verification: `npm run check` passed; `npm run build` passed; temp API smoke created a host, confirmed audit entry, confirmed two migrations, and restarted same DB cleanly.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:37 CDT
+
+---
+
+# Project: Homelab Ledger Shared Contract Foundation
+Goal: Start Phase 1 shared contract work with a dedicated workspace package, shared constants, and first zod schemas.
+
+## Progress
+- [x] Step 1: Add `packages/shared` workspace -> Status: Done
+- [x] Step 2: Add shared discovery/proxy constants -> Status: Done
+- [x] Step 3: Add initial zod schemas for hosts, services, checks, and recovery points -> Status: Done
+- [x] Step 4: Wire shared constants into API and web -> Status: Done
+- [x] Step 5: Verify typecheck, build, and API smoke -> Status: Done
+
+## State/Context
+- Shared package: `packages/shared`
+- Runtime constants now used by API and web: `DEFAULT_DISCOVERY_PORTS_TEXT`, `DEFAULT_PROXY_BASE_DOMAIN`
+- Initial schemas exist but are not fully wired into route validation yet. Next safe chunk is API route parsing with these schemas.
+- Verification: `npm run check` passed; `npm run build` passed; temp API smoke `/health` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:37 CDT

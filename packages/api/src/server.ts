@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
+import { DEFAULT_DISCOVERY_PORTS_TEXT } from '@homelab-ledger/shared';
 import { db, migrate, seed } from './db.js';
 import { getCheckRunnerStatus, runHttpChecks, startScheduledChecks, syncUrlChecks } from './checkRunner.js';
 import { scanCidr } from './discoveryScanner.js';
@@ -775,7 +776,7 @@ app.post<{ Body: DiscoveryScanInput }>('/api/discovery/scan', async (request) =>
   const cidr = requiredString(request.body.cidr, 'cidr');
   const ports = Array.isArray(request.body.ports)
     ? request.body.ports
-    : String(request.body.ports || '22,53,80,443,445,587,8006,8080,8443').split(',').map(port => Number(port.trim()));
+    : String(request.body.ports || DEFAULT_DISCOVERY_PORTS_TEXT).split(',').map(port => Number(port.trim()));
   const candidates = await scanCidr(cidr, ports);
   const upsert = db.prepare(`
     INSERT INTO discovery_candidates (ip_address, open_ports, guessed_kind, notes)
