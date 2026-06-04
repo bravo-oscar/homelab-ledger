@@ -416,3 +416,20 @@ Goal: Take a larger refactor cut by extracting the inline Devices and Services i
 - Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:59 CDT
+
+---
+
+# Project: Homelab Ledger Infrastructure Dashboard Component
+Goal: Move the read-only Proxmox/PBS infrastructure dashboard panels out of `main.tsx` in one larger refactor.
+
+## Progress
+- [x] Step 1: Extract Proxmox core, node/storage, workload, PBS backup, job, and risk panels to `InfrastructureDashboard` -> Status: Done
+- [x] Step 2: Wire refresh/recovery/inventory navigation callbacks from `main.tsx` -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/InfrastructureDashboard.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604` returns to pre-big-refactor safe point.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:00 CDT
