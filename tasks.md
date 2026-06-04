@@ -294,3 +294,23 @@ Goal: Bring the current PBS datastore rebuild and backup rollout notes into the 
 - Verification: docs-only change, reviewed diff.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 10:06 CDT
+
+---
+
+# Project: Homelab Ledger API Test Harness
+Goal: Add first API test coverage around migration safety, schema validation, and audit logging.
+
+## Progress
+- [x] Step 1: Add Vitest script/dependency to API workspace -> Status: Done
+- [x] Step 2: Cover migration ordering, idempotence, checksum mismatch, and rollback behavior -> Status: Done
+- [x] Step 3: Add temp-server integration smoke for invalid host input, valid host create, and audit row creation -> Status: Done
+- [x] Step 4: Exclude test files from API production `dist` build -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Migration tests: `packages/api/src/db/migrate.test.ts`
+- Integration smoke: `packages/api/src/server.integration.test.ts`
+- API test command: `npm --workspace @homelab-ledger/api test`
+- Verification: API Vitest passed 5 tests; root `npm test` passed 11 total tests; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:47 CDT
