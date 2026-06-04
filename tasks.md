@@ -537,3 +537,19 @@ Goal: Move the final large host/service admin form blob out of `main.tsx`.
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604`
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:14 CDT
+
+---
+
+# Project: Homelab Ledger CI Test Gate
+Goal: Make GitHub Actions run the new workspace test suite before check/build.
+
+## Progress
+- [x] Step 1: Add `npm test` to `.github/workflows/ci.yml` -> Status: Done
+- [x] Step 2: Verify root tests, typecheck, and production build locally -> Status: Done
+
+## State/Context
+- CI now runs `npm test`, `npm run check`, and `npm run build`.
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604` for the broader sprint, or revert this commit for CI-only rollback.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:16 CDT
