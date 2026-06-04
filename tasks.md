@@ -814,7 +814,7 @@ Goal: Finish decomposing the remaining major API domains so `server.ts` is mostl
 ## State/Context
 - Files: `packages/api/src/routes/{risks,recovery,backup,relationships,incidents}.ts`, `packages/api/src/server.ts`, `packages/api/src/server.integration.test.ts`.
 - `server.ts` is now primarily app setup, hooks, route registration, static serving, and production start/shutdown.
-- Verification: `npm --workspace @homelab-ledger/api test` passed; `npm run check` passed; `npm run build` passed.
+- Verification: `npm --workspace @homelab-ledger/api test` passed; `npm run check` passed; `npm run build` passed. Final sprint QA also passed `npm test`, `npm run check`, `npm run build`, and built direct-run `/health` smoke via `node packages/api/dist/server.js`.
 - Rollback: revert this commit.
 - Blockers: none.
-- Last Heartbeat Update: 2026-06-04 15:31 CDT
+- Last Heartbeat Update: 2026-06-04 15:36 CDT
