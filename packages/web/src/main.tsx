@@ -25,7 +25,8 @@ import { RelationshipsView } from './components/RelationshipsView.js';
 import { ReviewQueue, type ReviewTicketGroup } from './components/ReviewQueue.js';
 import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
-import { proxyWarnings, recoveryStatus, serviceTarget, slugifyHostname } from './lib/ledgerUi.js';
+import { recoveryStatus, serviceTarget } from './lib/ledgerUi.js';
+import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
 
@@ -483,9 +484,9 @@ function App() {
     { label: 'Insecure / TLS', items: services.filter(service => service.url?.startsWith('http://') || service.last_check_message?.includes('TLS_INVALID') || service.tls_mode === 'none').map(service => ({ service, issue: service.last_check_message?.includes('TLS_INVALID') ? 'TLS certificate issue' : service.tls_mode === 'none' ? 'No TLS intended' : 'Currently plain HTTP' })) },
     { label: 'Recovery docs', items: services.filter(service => !service.backup_policy?.trim() || !service.rollback_plan?.trim() || !service.runbook?.trim()).map(service => ({ service, issue: serviceReviewIssues(service).filter(issue => issue.startsWith('Missing')).join(', ') || 'Recovery metadata incomplete' })) }
   ];
-  const proxyPlanItems = services.map(service => ({ service, hostname: service.desired_hostname?.trim() || `${slugifyHostname(service.name)}.${proxyDomain.replace(/^\*\.?/, '').trim() || 'local'}`, target: serviceTarget(service), warnings: proxyWarnings(service) })).filter(item => item.service.proxy_mode !== 'none' && (!proxyOnlyNeedsWork || item.warnings.length > 0 || item.service.url?.startsWith('http://') || !item.target));
-  const caddyPlan = proxyPlanItems.filter(item => item.target).map(item => `${item.hostname} {\n  reverse_proxy ${item.target!.upstream}${item.target!.scheme === 'https' && item.service.tls_mode === 'upstream_self_signed' ? ` {\n    transport http {\n      tls_insecure_skip_verify\n    }\n  }` : ''}\n}`).join('\n\n');
-  const dnsPlan = proxyPlanItems.map(item => `${item.hostname}  A  ${caddyTargetIp || '<caddy-ip>'}`).join('\n');
+  const proxyPlanItems = buildProxyPlanItems(services, proxyDomain, proxyOnlyNeedsWork);
+  const caddyPlan = buildCaddyPlan(proxyPlanItems);
+  const dnsPlan = buildDnsPlan(proxyPlanItems, caddyTargetIp);
   const filtersActive = Boolean(search.trim()) || selectedHostId !== null || selectedServiceId !== null || statusFilter !== 'all' || criticalityFilter !== 'all';
 
   const riskItems = [
