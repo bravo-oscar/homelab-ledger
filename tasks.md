@@ -381,3 +381,19 @@ Goal: Extract inventory selected-host/service focus panel from `main.tsx`.
 - Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 13:55 CDT
+
+---
+
+# Project: Homelab Ledger Admin Hidden Notice Component
+Goal: Extract the admin-controls-hidden notice from `main.tsx` as a tiny presentational cleanup.
+
+## Progress
+- [x] Step 1: Add `AdminHiddenNotice` component -> Status: Done
+- [x] Step 2: Replace inline hidden-admin notice in `main.tsx` -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/AdminHiddenNotice.tsx`
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 13:56 CDT

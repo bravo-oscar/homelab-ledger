@@ -2,6 +2,7 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
 import { AppHeader } from './components/AppHeader.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
@@ -504,7 +505,7 @@ function App() {
 
     <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />
 
-    {!adminControls && ['admin', 'import', 'discovery'].includes(activeView) && <section className="panel emptyState"><strong>Admin controls are hidden.</strong><p>Turn on Admin controls when you need to add, import, discover, or edit inventory.</p><button className="secondary small" onClick={() => setAdminControls(true)}>Enable admin controls</button></section>}
+    {!adminControls && ['admin', 'import', 'discovery'].includes(activeView) && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}
 
     {activeView === 'inventory' && <InventoryToolbar search={search} statusFilter={statusFilter} criticalityFilter={criticalityFilter} adminControls={adminControls} filtersActive={filtersActive} onSearchChange={setSearch} onStatusFilterChange={setStatusFilter} onCriticalityFilterChange={setCriticalityFilter} onAddDevice={() => openAdminForNew('device')} onAddService={() => openAdminForNew('service')} onClearFilters={() => { setSearch(''); setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }} />}
 
