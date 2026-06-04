@@ -520,3 +520,20 @@ Goal: Move dependency/blast-radius and incident ticket views out of `main.tsx`.
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604`
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:12 CDT
+
+---
+
+# Project: Homelab Ledger Admin Inventory Forms Component
+Goal: Move the final large host/service admin form blob out of `main.tsx`.
+
+## Progress
+- [x] Step 1: Extract `AdminInventoryForms` for host and service add/edit forms -> Status: Done
+- [x] Step 2: Wire form state, save/cancel callbacks, host select data, and proxy domain placeholder through props -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/AdminInventoryForms.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604`
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:14 CDT
