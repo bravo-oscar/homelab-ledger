@@ -679,3 +679,22 @@ Goal: Start modularizing API routes by moving host CRUD routes out of `server.ts
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:04 CDT
+
+---
+
+# Project: Homelab Ledger API Service Route Extraction
+Goal: Continue API modularization by moving service CRUD routes out of `server.ts`.
+
+## Progress
+- [x] Step 1: Add `packages/api/src/routes/services.ts` with `registerServiceRoutes(app)` -> Status: Done
+- [x] Step 2: Remove inline service CRUD route block and shared service schema imports from `server.ts` -> Status: Done
+- [x] Step 3: Wire `await registerServiceRoutes(app)` after host routes -> Status: Done
+- [x] Step 4: Fix splice overlap caught by typecheck -> Status: Done
+- [x] Step 5: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/routes/services.ts`, `packages/api/src/server.ts`
+- Verification: `npm run check` passed after splice fix; `npm test` passed; `npm run build` passed.
+- Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:10 CDT
