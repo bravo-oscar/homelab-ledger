@@ -450,3 +450,20 @@ Goal: Move the full Proxy/DNS planning view out of `main.tsx` as one feature com
 - Rollback: `git reset --hard pre-big-ui-refactor-20260604`
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 14:04 CDT
+
+---
+
+# Project: Homelab Ledger Monitoring View Component
+Goal: Move check management and checks list rendering out of `main.tsx`.
+
+## Progress
+- [x] Step 1: Extract `MonitoringView` with admin check form, notes, and checks list -> Status: Done
+- [x] Step 2: Wire save/edit/toggle/delete/sync callbacks through props -> Status: Done
+- [x] Step 3: Verify root tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component: `packages/web/src/components/MonitoringView.tsx`
+- Verification: `npm run check` passed; `npm test` passed; `npm run build` passed.
+- Rollback: `git reset --hard pre-big-ui-refactor-20260604`
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 14:06 CDT
