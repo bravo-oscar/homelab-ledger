@@ -11,6 +11,7 @@ import { scanCidr } from './discoveryScanner.js';
 import { importInventoryCsv, importTemplate, previewInventoryCsv } from './importer.js';
 import { getProxmoxDashboard } from './proxmoxClient.js';
 import { loggerConfig } from './lib/logger.js';
+import { recordAudit } from './lib/audit.js';
 
 migrate();
 seed();
@@ -130,6 +131,26 @@ app.setErrorHandler((error, _request, reply) => {
   reply.status(400).send({ error: message });
 });
 
+app.addHook('onResponse', async (request, reply) => {
+  const method = request.method.toUpperCase();
+  if (!['POST', 'PUT', 'DELETE'].includes(method)) return;
+  if (request.url.startsWith('/api/import/preview') || request.url.startsWith('/api/dns/verify')) return;
+
+  try {
+    recordAudit({
+      actor: request.headers['remote-user']?.toString() || 'anonymous',
+      source: 'http',
+      action: `${method} ${request.routeOptions.url ?? request.url}`,
+      entityType: request.routeOptions.url?.toString() ?? request.url,
+      requestId: request.id,
+      after: { statusCode: reply.statusCode },
+      notes: `HTTP ${method} ${request.url}`
+    });
+  } catch (error) {
+    request.log.error(error, 'failed to write audit log entry');
+  }
+});
+
 app.get('/health', async (_request, reply) => {
   try {
     db.prepare('SELECT 1').get();
@@ -155,6 +176,12 @@ app.get('/ready', async (_request, reply) => {
 
 app.get('/api/proxmox/dashboard', async () => getProxmoxDashboard());
 
+app.get('/api/audit-log', async () => db.prepare(`
+  SELECT id, occurred_at, actor, source, action, entity_type, entity_id, request_id, notes
+  FROM audit_log
+  ORDER BY occurred_at DESC, id DESC
+  LIMIT 200
+`).all());
 
 app.get('/api/import/template.csv', async (_request, reply) => {
   reply.header('content-type', 'text/csv; charset=utf-8');

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { type Migration, runMigrations } from './db/migrate.js';
 
 const dbPath = resolve(process.env.HOMELAB_LEDGER_DB ?? 'data/homelab-ledger.sqlite');
 mkdirSync(dirname(dbPath), { recursive: true });
@@ -8,148 +9,182 @@ mkdirSync(dirname(dbPath), { recursive: true });
 export const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
+const migrations: Migration[] = [
+  {
+    version: 1,
+    name: 'baseline_inventory_monitoring_recovery',
+    sql: `
+      CREATE TABLE IF NOT EXISTS hosts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        hostname TEXT,
+        ip_address TEXT,
+        kind TEXT NOT NULL DEFAULT 'unknown',
+        environment TEXT NOT NULL DEFAULT 'homelab',
+        criticality TEXT NOT NULL DEFAULT 'normal',
+        parent_host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS services (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL DEFAULT 'app',
+        url TEXT,
+        port INTEGER,
+        criticality TEXT NOT NULL DEFAULT 'normal',
+        status TEXT NOT NULL DEFAULT 'unknown',
+        backup_policy TEXT NOT NULL DEFAULT '',
+        backup_method TEXT NOT NULL DEFAULT '',
+        snapshot_policy TEXT NOT NULL DEFAULT '',
+        rollback_plan TEXT NOT NULL DEFAULT '',
+        runbook TEXT NOT NULL DEFAULT '',
+        desired_hostname TEXT NOT NULL DEFAULT '',
+        exposure TEXT NOT NULL DEFAULT 'lan',
+        proxy_mode TEXT NOT NULL DEFAULT 'caddy',
+        tls_mode TEXT NOT NULL DEFAULT 'caddy_public_cert',
+        target_scheme TEXT NOT NULL DEFAULT '',
+        target_host TEXT NOT NULL DEFAULT '',
+        target_port INTEGER,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS checks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        interval_seconds INTEGER NOT NULL DEFAULT 300,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS check_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        check_id INTEGER NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        message TEXT NOT NULL DEFAULT '',
+        latency_ms INTEGER,
+        checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS incidents (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+        title TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'warning',
+        status TEXT NOT NULL DEFAULT 'open',
+        opened_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        resolved_at TEXT,
+        notes TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE TABLE IF NOT EXISTS dependencies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+        depends_on_service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+        notes TEXT NOT NULL DEFAULT '',
+        UNIQUE(service_id, depends_on_service_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS discovery_candidates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ip_address TEXT NOT NULL,
+        hostname TEXT,
+        open_ports TEXT NOT NULL DEFAULT '[]',
+        guessed_kind TEXT NOT NULL DEFAULT 'unknown',
+        status TEXT NOT NULL DEFAULT 'new',
+        notes TEXT NOT NULL DEFAULT '',
+        first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(ip_address)
+      );
+
+      CREATE TABLE IF NOT EXISTS recovery_points (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+        label TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'manual',
+        status TEXT NOT NULL DEFAULT 'available',
+        artifact_ref TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        review_after_days INTEGER NOT NULL DEFAULT 30,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS backup_sources (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL DEFAULT 'unknown',
+        endpoint TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'unknown',
+        last_synced_at TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE TABLE IF NOT EXISTS backup_artifacts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_id INTEGER NOT NULL REFERENCES backup_sources(id) ON DELETE CASCADE,
+        service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
+        external_id TEXT NOT NULL,
+        workload_ref TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'backup',
+        status TEXT NOT NULL DEFAULT 'available',
+        backup_started_at TEXT,
+        backup_finished_at TEXT,
+        size_bytes INTEGER,
+        verified_at TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(source_id, external_id)
+      );
+    `
+  },
+  {
+    version: 2,
+    name: 'add_audit_log',
+    sql: `
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        occurred_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        actor TEXT NOT NULL DEFAULT 'system',
+        source TEXT NOT NULL DEFAULT 'api',
+        action TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT,
+        before_json TEXT,
+        after_json TEXT,
+        request_id TEXT,
+        notes TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS audit_log_occurred_at ON audit_log(occurred_at);
+      CREATE INDEX IF NOT EXISTS audit_log_entity ON audit_log(entity_type, entity_id);
+      CREATE INDEX IF NOT EXISTS audit_log_actor ON audit_log(actor, occurred_at);
+    `
+  }
+];
+
 export function migrate() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS hosts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE,
-      hostname TEXT,
-      ip_address TEXT,
-      kind TEXT NOT NULL DEFAULT 'unknown',
-      environment TEXT NOT NULL DEFAULT 'homelab',
-      criticality TEXT NOT NULL DEFAULT 'normal',
-      parent_host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
+  runMigrations(db, migrations);
+  applyLegacyAdditiveColumns();
+}
 
-    CREATE TABLE IF NOT EXISTS services (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL,
-      name TEXT NOT NULL UNIQUE,
-      kind TEXT NOT NULL DEFAULT 'app',
-      url TEXT,
-      port INTEGER,
-      criticality TEXT NOT NULL DEFAULT 'normal',
-      status TEXT NOT NULL DEFAULT 'unknown',
-      backup_policy TEXT NOT NULL DEFAULT '',
-      backup_method TEXT NOT NULL DEFAULT '',
-      snapshot_policy TEXT NOT NULL DEFAULT '',
-      rollback_plan TEXT NOT NULL DEFAULT '',
-      runbook TEXT NOT NULL DEFAULT '',
-      desired_hostname TEXT NOT NULL DEFAULT '',
-      exposure TEXT NOT NULL DEFAULT 'lan',
-      proxy_mode TEXT NOT NULL DEFAULT 'caddy',
-      tls_mode TEXT NOT NULL DEFAULT 'caddy_public_cert',
-      target_scheme TEXT NOT NULL DEFAULT '',
-      target_host TEXT NOT NULL DEFAULT '',
-      target_port INTEGER,
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS checks (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
-      kind TEXT NOT NULL,
-      target TEXT NOT NULL,
-      interval_seconds INTEGER NOT NULL DEFAULT 300,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS check_results (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      check_id INTEGER NOT NULL REFERENCES checks(id) ON DELETE CASCADE,
-      status TEXT NOT NULL,
-      message TEXT NOT NULL DEFAULT '',
-      latency_ms INTEGER,
-      checked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS incidents (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
-      title TEXT NOT NULL,
-      severity TEXT NOT NULL DEFAULT 'warning',
-      status TEXT NOT NULL DEFAULT 'open',
-      opened_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      resolved_at TEXT,
-      notes TEXT NOT NULL DEFAULT ''
-    );
-
-    CREATE TABLE IF NOT EXISTS dependencies (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
-      depends_on_service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
-      notes TEXT NOT NULL DEFAULT '',
-      UNIQUE(service_id, depends_on_service_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS discovery_candidates (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ip_address TEXT NOT NULL,
-      hostname TEXT,
-      open_ports TEXT NOT NULL DEFAULT '[]',
-      guessed_kind TEXT NOT NULL DEFAULT 'unknown',
-      status TEXT NOT NULL DEFAULT 'new',
-      notes TEXT NOT NULL DEFAULT '',
-      first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      last_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(ip_address)
-    );
-
-    CREATE TABLE IF NOT EXISTS recovery_points (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
-      label TEXT NOT NULL,
-      kind TEXT NOT NULL DEFAULT 'manual',
-      status TEXT NOT NULL DEFAULT 'available',
-      artifact_ref TEXT NOT NULL DEFAULT '',
-      notes TEXT NOT NULL DEFAULT '',
-      verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      review_after_days INTEGER NOT NULL DEFAULT 30,
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS backup_sources (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL UNIQUE,
-      kind TEXT NOT NULL DEFAULT 'unknown',
-      endpoint TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'unknown',
-      last_synced_at TEXT,
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-    );
-
-    CREATE TABLE IF NOT EXISTS backup_artifacts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      source_id INTEGER NOT NULL REFERENCES backup_sources(id) ON DELETE CASCADE,
-      service_id INTEGER REFERENCES services(id) ON DELETE SET NULL,
-      external_id TEXT NOT NULL,
-      workload_ref TEXT NOT NULL DEFAULT '',
-      kind TEXT NOT NULL DEFAULT 'backup',
-      status TEXT NOT NULL DEFAULT 'available',
-      backup_started_at TEXT,
-      backup_finished_at TEXT,
-      size_bytes INTEGER,
-      verified_at TEXT,
-      notes TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      UNIQUE(source_id, external_id)
-    );
-  `);
-
-  const hostColumns = db.prepare("PRAGMA table_info(hosts)").all() as Array<{ name: string }> ;
+function applyLegacyAdditiveColumns() {
+  const hostColumns = db.prepare('PRAGMA table_info(hosts)').all() as Array<{ name: string }>;
   const existingHostColumns = new Set(hostColumns.map(column => column.name));
   if (!existingHostColumns.has('parent_host_id')) db.exec('ALTER TABLE hosts ADD COLUMN parent_host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL');
 
-  const columns = db.prepare("PRAGMA table_info(services)").all() as Array<{ name: string }> ;
+  const columns = db.prepare('PRAGMA table_info(services)').all() as Array<{ name: string }>;
   const existing = new Set(columns.map(column => column.name));
   const addColumn = (name: string, definition: string) => { if (!existing.has(name)) db.exec(`ALTER TABLE services ADD COLUMN ${name} ${definition}`); };
   addColumn('backup_method', "TEXT NOT NULL DEFAULT ''");
@@ -163,10 +198,10 @@ export function migrate() {
   addColumn('target_host', "TEXT NOT NULL DEFAULT ''");
   addColumn('target_port', 'INTEGER');
 
-  const recoveryColumns = db.prepare("PRAGMA table_info(recovery_points)").all() as Array<{ name: string }> ;
+  const recoveryColumns = db.prepare('PRAGMA table_info(recovery_points)').all() as Array<{ name: string }>;
   const existingRecovery = new Set(recoveryColumns.map(column => column.name));
-  if (!existingRecovery.has('verified_at')) db.exec("ALTER TABLE recovery_points ADD COLUMN verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP");
-  if (!existingRecovery.has('review_after_days')) db.exec("ALTER TABLE recovery_points ADD COLUMN review_after_days INTEGER NOT NULL DEFAULT 30");
+  if (!existingRecovery.has('verified_at')) db.exec('ALTER TABLE recovery_points ADD COLUMN verified_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP');
+  if (!existingRecovery.has('review_after_days')) db.exec('ALTER TABLE recovery_points ADD COLUMN review_after_days INTEGER NOT NULL DEFAULT 30');
 }
 
 export function seed() {

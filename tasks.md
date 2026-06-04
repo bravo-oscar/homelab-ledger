@@ -52,3 +52,23 @@ Goal: Land the first low-risk Phase 1 hardening changes from the 2026-06-04 nort
 - Verification: `npm run check` passed; `npm run build` passed; temp API smoke returned 200 for `/health` and `/ready`; SIGTERM logged shutdown and exited.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:15 CDT
+
+---
+
+# Project: Homelab Ledger Phase 1 Migration and Audit Foundation
+Goal: Add rollback-friendly migration versioning and an audit log foundation as the next Phase 1 hardening slice.
+
+## Progress
+- [x] Step 1: Add `schema_migrations` runner with checksums -> Status: Done
+- [x] Step 2: Convert current schema to migration 001 and audit table to migration 002 -> Status: Done
+- [x] Step 3: Add audit recording helper and generic mutation audit hook -> Status: Done
+- [x] Step 4: Expose recent audit entries at `/api/audit-log` -> Status: Done
+- [x] Step 5: Verify fresh migration, audit write, idempotent restart, typecheck, and build -> Status: Done
+
+## State/Context
+- New migration runner: `packages/api/src/db/migrate.ts`
+- Migration versions: `001 baseline_inventory_monitoring_recovery`, `002 add_audit_log`
+- Audit helper: `packages/api/src/lib/audit.ts`
+- Verification: `npm run check` passed; `npm run build` passed; temp API smoke created a host, confirmed audit entry, confirmed two migrations, and restarted same DB cleanly.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 09:37 CDT
