@@ -195,3 +195,20 @@ Goal: Extract a first pure presentational dashboard component from `main.tsx`.
 - Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 09:59 CDT
+
+---
+
+# Project: Homelab Ledger Side Navigation Component
+Goal: Extract the side navigation and shared active-view type from `main.tsx`.
+
+## Progress
+- [x] Step 1: Add `ActiveView` type to `packages/web/src/types.ts` -> Status: Done
+- [x] Step 2: Move nav groups/rendering to `packages/web/src/components/SideNav.tsx` -> Status: Done
+- [x] Step 3: Wire `main.tsx` to navigate through the new component -> Status: Done
+- [x] Step 4: Verify web tests, typecheck, and production build -> Status: Done
+
+## State/Context
+- Component file: `packages/web/src/components/SideNav.tsx`
+- Verification: web Vitest passed; `npm run check` passed; `npm run build` passed.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 10:00 CDT

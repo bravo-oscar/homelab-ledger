@@ -1,8 +1,9 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
+import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
 import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, proxyWarnings, recoveryStatus, scanSizeHint, serviceTarget, slugifyHostname, statusClass, transportBadge } from './lib/ledgerUi.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
@@ -47,7 +48,7 @@ function App() {
   const [incidentFilter, setIncidentFilter] = useState('open');
   const [selectedHostId, setSelectedHostId] = useState<number | null>(null);
   const [selectedServiceId, setSelectedServiceId] = useState<number | null>(null);
-  const [activeView, setActiveView] = useState<'dashboard' | 'inventory' | 'infrastructure' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'proxy' | 'import' | 'incidents' | 'admin'>('dashboard');
+  const [activeView, setActiveView] = useState<ActiveView>('dashboard');
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [adminControls, setAdminControls] = useState(false);
   const [proxyDomain, setProxyDomain] = useState(PROXY_BASE_DOMAIN);
@@ -488,17 +489,8 @@ function App() {
     unconfiguredServices.length > 0 ? { level: 'unknown', title: 'Finish service records', detail: `${unconfiguredServices.length} service${unconfiguredServices.length === 1 ? '' : 's'} missing basics like checks, backup notes, rollback, or runbook.`, action: 'Open review queue', onClick: () => setActiveView('review') } : null
   ].filter((item): item is { level: string; title: string; detail: string; action: string; onClick: () => void } => Boolean(item)).slice(0, 4);
 
-  const navGroups = [
-    { label: 'Overview', items: [{ view: 'dashboard' as const, label: 'Dashboard', icon: '⌂' }, { view: 'infrastructure' as const, label: 'Infrastructure', icon: '▣' }, { view: 'review' as const, label: 'Review Queue', icon: '◇' }, { view: 'incidents' as const, label: 'Incidents', icon: '!' }] },
-    { label: 'Inventory', items: [{ view: 'inventory' as const, label: 'Devices & Services', icon: '▦' }, { view: 'admin' as const, label: 'Add / Edit', icon: '+', admin: true }, { view: 'import' as const, label: 'Bulk Import', icon: '⇪', admin: true }, { view: 'discovery' as const, label: 'Discovery', icon: '⌕', admin: true }] },
-    { label: 'Operations', items: [{ view: 'monitoring' as const, label: 'Monitoring', icon: '◉' }, { view: 'proxy' as const, label: 'Proxy / DNS', icon: '⇥' }, { view: 'relationships' as const, label: 'Relationships', icon: '⇄' }, { view: 'recovery' as const, label: 'Recovery', icon: '↺' }] }
-  ];
-
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
-    <aside className="sideNav" aria-label="Primary navigation">
-      <div className="sideBrand"><div><strong>Ledger</strong><span>HomeOps</span></div><button className="navToggle" type="button" aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={() => setNavCollapsed(value => !value)}>{navCollapsed ? '›' : '‹'}</button></div>
-      {navGroups.map(group => <div className="navGroup" key={group.label}><span className="navGroupLabel">{group.label}</span>{group.items.filter(item => adminControls || !('admin' in item && item.admin)).map(item => <button key={item.view} className={activeView === item.view ? 'navItem activeNavItem' : 'navItem'} title={item.label} onClick={() => item.view === 'inventory' ? showHost(null) : setActiveView(item.view)}><span className="navIcon">{item.icon}</span><span className="navText">{item.label}</span></button>)}</div>)}
-    </aside>
+    <SideNav activeView={activeView} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(value => !value)} onNavigate={(view) => view === 'inventory' ? showHost(null) : setActiveView(view)} />
     <header className="hero"><div><p className="eyebrow">Local-first HomeOps</p><h1>Homelab Ledger</h1><p className="subtitle">Inventory, health, backups, incidents, and runbooks for the kingdom.</p></div><div className="actions"><button className={adminControls ? 'activeTab' : 'secondary'} onClick={() => setAdminControls(value => !value)}>{adminControls ? 'Admin controls on' : 'Operator mode'}</button><button onClick={runChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button>{adminControls && <button className="secondary" onClick={syncChecks} disabled={busy === 'sync-checks'}>{busy === 'sync-checks' ? 'Syncing...' : 'Sync checks'}</button>}<a className="buttonLink" href="/api/export">Export JSON</a></div></header>
     {error && <section className="error">{error}</section>}
 
