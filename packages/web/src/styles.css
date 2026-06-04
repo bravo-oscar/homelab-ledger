@@ -210,3 +210,19 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .briefActions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
 @media (max-width: 1100px) { .qualityGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 850px) { .qualityGrid { grid-template-columns: 1fr; } .briefActions { justify-content: flex-start; } }
+
+.opsOverviewPanel { display: grid; gap: 14px; }
+.opsHero { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; border: 1px solid rgba(255,255,255,.1); border-radius: 20px; background: linear-gradient(135deg, rgba(34,197,94,.12), rgba(59,130,246,.1)); padding: 16px; }
+.opsHero h2 { margin: 8px 0 4px; font-size: 1.7rem; }
+.opsHero p { margin: 0; color: #b9c5dc; }
+.opsHeroActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.opsUrgent { margin: 0; }
+.opsSectionGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.opsSection { border: 1px solid rgba(255,255,255,.1); border-radius: 18px; background: rgba(3,8,20,.38); padding: 14px; display: grid; gap: 10px; }
+.opsSection h3 { margin: 0; }
+.opsSection .panelHeader span { color: #9fb4d8; font-size: .9rem; }
+.opsTileGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.opsTile { border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(15,23,42,.35); padding: 10px; display: grid; gap: 8px; }
+.opsTile p { margin: 0; color: #9fb4d8; font-size: .88rem; }
+@media (max-width: 1000px) { .opsHero { flex-direction: column; } .opsHeroActions { justify-content: flex-start; } .opsSectionGrid { grid-template-columns: 1fr; } }
+@media (max-width: 650px) { .opsTileGrid { grid-template-columns: 1fr; } }

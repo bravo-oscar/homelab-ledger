@@ -19,6 +19,7 @@ import { DiscoveryView } from './components/DiscoveryView.js';
 import { InfrastructureDashboard } from './components/InfrastructureDashboard.js';
 import { InventoryToolbar } from './components/InventoryToolbar.js';
 import { MonitoringView } from './components/MonitoringView.js';
+import { OpsOverviewDashboard } from './components/OpsOverviewDashboard.js';
 import { ProxyDnsView } from './components/ProxyDnsView.js';
 import { IncidentsView } from './components/IncidentsView.js';
 import { RecoveryView } from './components/RecoveryView.js';
@@ -32,6 +33,7 @@ import { checkToForm, hostToForm, serviceToForm } from './lib/formMappers.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from './lib/formPayloads.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { buildLabQualityReport } from './lib/labQuality.js';
+import { buildOpsOverview } from './lib/opsOverview.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
@@ -453,6 +455,7 @@ function App() {
 
   const riskItems = buildRiskItems(services, blastRadius, recoveryPoints);
   const labQualityReport = buildLabQualityReport({ hosts, services, checks, dependencies, recoveryPoints, candidates });
+  const opsOverview = buildOpsOverview({ hosts, services, incidents, checks, recoveryPoints, blastRadius, proxmox });
 
   const nextActions = [
     incidents.filter(incident => incident.status === 'open').length > 0 ? { level: 'down', title: 'Review open incidents', detail: `${incidents.filter(incident => incident.status === 'open').length} ticket${incidents.filter(incident => incident.status === 'open').length === 1 ? '' : 's'} need a look before cleanup work.`, action: 'Open incidents', onClick: () => openIncidents('open') } : null,
@@ -468,6 +471,8 @@ function App() {
     {error && <section className="error">{error}</section>}
 
     <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />
+
+    {activeView === 'dashboard' && <OpsOverviewDashboard overview={opsOverview} onOpenInfrastructure={() => setActiveView('infrastructure')} onOpenRecovery={() => setActiveView('recovery')} onOpenIncidents={() => openIncidents('open')} onOpenProxy={() => setActiveView('proxy')} onRefresh={() => void load()} />}
 
     {!adminControls && ['admin', 'import', 'discovery'].includes(activeView) && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}
 

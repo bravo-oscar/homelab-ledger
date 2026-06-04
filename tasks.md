@@ -818,3 +818,24 @@ Goal: Finish decomposing the remaining major API domains so `server.ts` is mostl
 - Rollback: revert this commit.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:36 CDT
+
+---
+
+# Project: Homelab Ledger Unified Ops Overview Dashboard
+Goal: Add an all-in-one quick-view dashboard that combines live Proxmox/PBS data with ledger-derived pfSense/network, routing, recovery, and incident posture.
+
+## Progress
+- [x] Step 1: Add `opsOverview` selector for virtualization/network/routing/recovery overview tiles -> Status: Done
+- [x] Step 2: Add tests for healthy and risky ops overview states -> Status: Done
+- [x] Step 3: Add `OpsOverviewDashboard` component with urgent list and four quick-view sections -> Status: Done
+- [x] Step 4: Wire overview onto main dashboard with actions to infrastructure/proxy/recovery/incidents -> Status: Done
+- [x] Step 5: Style responsive ops overview bands and tiles -> Status: Done
+- [x] Step 6: Verify tests, typecheck, and build -> Status: Done
+
+## State/Context
+- Files: `packages/web/src/lib/opsOverview.ts`, `packages/web/src/lib/opsOverview.test.ts`, `packages/web/src/components/OpsOverviewDashboard.tsx`, `packages/web/src/main.tsx`, `packages/web/src/styles.css`.
+- pfSense/network metrics are ledger-derived for now; live pfSense connector can be added later without changing the dashboard shape.
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:24 CDT
