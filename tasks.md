@@ -657,7 +657,7 @@ Goal: Split API app construction from production listen/startup so tests can use
 ## State/Context
 - Files: `packages/api/src/server.ts`, `packages/api/src/server.integration.test.ts`
 - Production start command/path preserved: `tsx/dist server.ts` and built `dist/server.js` still execute direct-run startup.
-- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed; built direct-run smoke passed via `node packages/api/dist/server.js` with `/health` OK.
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
-- Last Heartbeat Update: 2026-06-04 14:57 CDT
+- Last Heartbeat Update: 2026-06-04 14:59 CDT
