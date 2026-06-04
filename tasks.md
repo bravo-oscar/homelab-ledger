@@ -736,3 +736,24 @@ Goal: Continue API modularization by moving discovery scan/candidate/import rout
 - Rollback: revert this commit or broader `git reset --hard pre-big-ui-refactor-20260604`.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:23 CDT
+
+---
+
+# Project: Homelab Ledger Lab Profile Workflow
+Goal: Add a realistic but private-safe JSON lab profile workflow so Bo can validate the app with useful data and later clone it into a real private lab profile.
+
+## Progress
+- [x] Step 1: Add `labProfile` preview/apply engine for hosts, services, checks, dependencies, and recovery points -> Status: Done
+- [x] Step 2: Add CLI script and npm commands for `lab-profile preview|apply` -> Status: Done
+- [x] Step 3: Add `lab-profiles/validation-homelab.json` with realistic validation data -> Status: Done
+- [x] Step 4: Add tests for preview/apply/idempotency and validation failures -> Status: Done
+- [x] Step 5: Document local/private profile workflow and ignore `*.private.json` files -> Status: Done
+- [x] Step 6: Verify root tests, typecheck, build, and temp DB profile preview/apply -> Status: Done
+
+## State/Context
+- Files: `packages/api/src/labProfile.ts`, `packages/api/src/labProfile.test.ts`, `packages/api/src/scripts/importLabProfile.ts`, `lab-profiles/validation-homelab.json`, `docs/lab-profile-workflow.md`, `.gitignore`, package scripts.
+- Manual smoke: temp DB `npm run lab-profile -- preview/apply lab-profiles/validation-homelab.json` succeeded; second apply was idempotent for synced checks.
+- Verification: `npm test` passed; `npm run check` passed; `npm run build` passed.
+- Rollback: revert this commit.
+- Blockers: none.
+- Last Heartbeat Update: 2026-06-04 15:04 CDT
