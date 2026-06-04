@@ -27,6 +27,7 @@ import { SideNav } from './components/SideNav.js';
 import { jsonFetch } from './lib/api.js';
 import { serviceTarget } from './lib/ledgerUi.js';
 import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
+import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from './lib/formPayloads.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
@@ -116,7 +117,7 @@ function App() {
     try {
       const path = editingHostId ? `/api/hosts/${editingHostId}` : '/api/hosts';
       const method = editingHostId ? 'PUT' : 'POST';
-      const savedHost = await jsonFetch<Host>(path, { method, body: JSON.stringify({ ...hostForm, parent_host_id: hostForm.parent_host_id ? Number(hostForm.parent_host_id) : null }) });
+      const savedHost = await jsonFetch<Host>(path, { method, body: JSON.stringify(hostPayload(hostForm)) });
       setHostForm(emptyHost); setEditingHostId(null); await load(); showHost(savedHost.id);
     }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to save device'); }
@@ -140,10 +141,9 @@ function App() {
   async function saveService(event: FormEvent) {
     event.preventDefault(); setBusy('add-service'); setError(null);
     try {
-      const body = { ...serviceForm, host_id: serviceForm.host_id ? Number(serviceForm.host_id) : null, port: serviceForm.port ? Number(serviceForm.port) : null, target_port: serviceForm.target_port ? Number(serviceForm.target_port) : null };
       const path = editingServiceId ? `/api/services/${editingServiceId}` : '/api/services';
       const method = editingServiceId ? 'PUT' : 'POST';
-      const savedService = await jsonFetch<Service>(path, { method, body: JSON.stringify(body) });
+      const savedService = await jsonFetch<Service>(path, { method, body: JSON.stringify(servicePayload(serviceForm)) });
       setServiceForm(emptyService); setEditingServiceId(null); await load(); showService(savedService.id);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save service'); }
     finally { setBusy(null); }
@@ -196,10 +196,9 @@ function App() {
   async function saveCheck(event: FormEvent) {
     event.preventDefault(); setBusy('save-check'); setError(null);
     try {
-      const body = { ...checkForm, service_id: Number(checkForm.service_id), interval_seconds: Number(checkForm.interval_seconds), enabled: checkForm.enabled };
       const path = editingCheckId ? `/api/checks/${editingCheckId}` : '/api/checks';
       const method = editingCheckId ? 'PUT' : 'POST';
-      await jsonFetch(path, { method, body: JSON.stringify(body) });
+      await jsonFetch(path, { method, body: JSON.stringify(checkPayload(checkForm)) });
       setCheckForm(emptyCheck); setEditingCheckId(null); await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save check'); }
     finally { setBusy(null); }
@@ -268,7 +267,7 @@ function App() {
   async function saveRecoveryPoint(event: FormEvent) {
     event.preventDefault(); setBusy('save-recovery'); setError(null);
     try {
-      await jsonFetch('/api/recovery-points', { method: 'POST', body: JSON.stringify({ ...recoveryForm, service_id: recoveryForm.service_id ? Number(recoveryForm.service_id) : null, review_after_days: Number(recoveryForm.review_after_days) || 30 }) });
+      await jsonFetch('/api/recovery-points', { method: 'POST', body: JSON.stringify(recoveryPointPayload(recoveryForm)) });
       setRecoveryForm(emptyRecoveryPoint); await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save recovery point'); }
     finally { setBusy(null); }
@@ -292,7 +291,7 @@ function App() {
   async function saveDependency(event: FormEvent) {
     event.preventDefault(); setBusy('save-dependency'); setError(null);
     try {
-      await jsonFetch('/api/dependencies', { method: 'POST', body: JSON.stringify({ ...dependencyForm, service_id: Number(dependencyForm.service_id), depends_on_service_id: Number(dependencyForm.depends_on_service_id) }) });
+      await jsonFetch('/api/dependencies', { method: 'POST', body: JSON.stringify(dependencyPayload(dependencyForm)) });
       setDependencyForm(emptyDependency); await load();
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to save dependency'); }
     finally { setBusy(null); }
