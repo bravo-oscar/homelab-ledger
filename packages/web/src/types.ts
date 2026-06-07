@@ -7,6 +7,7 @@ export type CheckResult = { id: number; status: string; message: string; latency
 export type Check = { id: number; service_id: number; service_name: string; service_status: string; kind: string; target: string; interval_seconds: number; enabled: number; last_status?: string; last_message?: string; last_checked_at?: string };
 export type DiscoveryCandidate = { id: number; ip_address: string; hostname?: string; open_ports: string; guessed_kind: string; status: string; notes: string; first_seen_at: string; last_seen_at: string };
 export type Dependency = { id: number; service_id: number; depends_on_service_id: number; service_name: string; depends_on_service_name: string; notes: string };
+export type DependencyStarterPackResult = { apply: boolean; created: number; message: string; candidates: Array<{ service_id: number; depends_on_service_id: number; service_name?: string; depends_on_service_name?: string; notes: string }> };
 export type RecoveryPoint = { id: number; service_id?: number; service_name?: string; label: string; kind: string; status: string; artifact_ref: string; notes: string; verified_at: string; review_after_days: number; age_days?: number; review_due_at?: string; freshness_status?: string; created_at: string };
 export type BlastRadius = { service_id: number; service_name: string; service_status: string; affected_count: number; affected_services?: string };
 export type DiscoveryScanResult = { scanned: string; found: number; candidates: DiscoveryCandidate[] };

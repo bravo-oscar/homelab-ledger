@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
@@ -48,6 +48,8 @@ function App() {
   const [checks, setChecks] = useState<Check[]>([]);
   const [candidates, setCandidates] = useState<DiscoveryCandidate[]>([]);
   const [dependencies, setDependencies] = useState<Dependency[]>([]);
+  const [starterPackResult, setStarterPackResult] = useState<DependencyStarterPackResult | null>(null);
+  const [opsMessage, setOpsMessage] = useState<string | null>(null);
   const [recoveryPoints, setRecoveryPoints] = useState<RecoveryPoint[]>([]);
   const [blastRadius, setBlastRadius] = useState<BlastRadius[]>([]);
   const [proxmox, setProxmox] = useState<ProxmoxDashboard | null>(null);
@@ -101,6 +103,38 @@ function App() {
       ]);
       setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBlastRadius(blastData); setProxmox(proxmoxData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
+  }
+
+
+  async function syncPbsArtifacts() {
+    setBusy('sync-pbs-artifacts'); setError(null); setOpsMessage(null);
+    try {
+      const result = await jsonFetch<{ ok: boolean; synced: number; message?: string; errors?: string[] }>('/api/backup-sources/sync-proxmox', { method: 'POST' });
+      setOpsMessage(result.ok ? result.message ?? `Synced ${result.synced} PBS artifact(s).` : `PBS sync needs attention: ${(result.errors ?? []).join('; ')}`);
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to sync PBS artifacts'); }
+    finally { setBusy(null); }
+  }
+
+  async function previewDependencyStarterPack() {
+    setBusy('dependency-starter-preview'); setError(null); setOpsMessage(null);
+    try {
+      const result = await jsonFetch<DependencyStarterPackResult>('/api/dependencies/starter-pack', { method: 'POST' });
+      setStarterPackResult(result);
+      setOpsMessage(result.message);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to preview dependency starter pack'); }
+    finally { setBusy(null); }
+  }
+
+  async function applyDependencyStarterPack() {
+    setBusy('dependency-starter-apply'); setError(null); setOpsMessage(null);
+    try {
+      const result = await jsonFetch<DependencyStarterPackResult>('/api/dependencies/starter-pack?apply=true', { method: 'POST' });
+      setStarterPackResult(result);
+      setOpsMessage(result.message);
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to apply dependency starter pack'); }
+    finally { setBusy(null); }
   }
 
   async function runChecks() {
@@ -469,6 +503,7 @@ function App() {
     <SideNav activeView={activeView} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(value => !value)} onNavigate={(view) => view === 'inventory' ? showHost(null) : setActiveView(view)} />
     <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} onToggleAdminControls={() => setAdminControls(value => !value)} onRunChecks={runChecks} onSyncChecks={syncChecks} />
     {error && <section className="error">{error}</section>}
+    {opsMessage && <section className="panel notice"><p>{opsMessage}</p></section>}
 
     <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />
 
@@ -493,7 +528,7 @@ function App() {
     {activeView === 'dashboard' && adminControls && <AdminQuickActions onAddDevice={() => openAdminForNew('device')} onAddService={() => openAdminForNew('service')} onBulkImport={() => setActiveView('import')} onRunDiscovery={() => setActiveView('discovery')} onMapDependencies={() => setActiveView('relationships')} onAddRecoveryPoint={() => setActiveView('recovery')} />}
 
 
-    {activeView === 'infrastructure' && <InfrastructureDashboard proxmox={proxmox} onRefresh={() => void load()} onOpenRecovery={() => setActiveView('recovery')} onOpenInventory={() => setActiveView('inventory')} />}
+    {activeView === 'infrastructure' && <InfrastructureDashboard proxmox={proxmox} busy={busy} onRefresh={() => void load()} onOpenRecovery={() => setActiveView('recovery')} onOpenInventory={() => setActiveView('inventory')} onSyncBackupArtifacts={() => void syncPbsArtifacts()} />}
 
 
     {activeView === 'proxy' && <ProxyDnsView proxyDomain={proxyDomain} caddyTargetIp={caddyTargetIp} proxyOnlyNeedsWork={proxyOnlyNeedsWork} busy={busy} copyStatus={copyStatus} caddyPlan={caddyPlan} dnsPlan={dnsPlan} dnsResults={dnsResults} proxyPlanItems={proxyPlanItems} plainHttpCount={services.filter(service => service.url?.startsWith('http://')).length} adminControls={adminControls} onProxyDomainChange={setProxyDomain} onCaddyTargetIpChange={(value) => { setCaddyTargetIp(value); setDnsResults([]); }} onProxyOnlyNeedsWorkChange={setProxyOnlyNeedsWork} onCopyCaddyfile={() => void copyText('Caddyfile', caddyPlan)} onCopyDnsPlan={() => void copyText('DNS plan', dnsPlan)} onVerifyDns={() => void verifyDnsPlan()} onShowService={showService} onEditService={editService} />}
@@ -514,7 +549,7 @@ function App() {
 
     {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
 
-    {activeView === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} dependencyForm={dependencyForm} busy={busy} onDependencyFormChange={setDependencyForm} onSaveDependency={saveDependency} onShowService={showService} onDeleteDependency={(dependencyId) => void deleteDependency(dependencyId)} />}
+    {activeView === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} dependencyForm={dependencyForm} busy={busy} starterPackResult={starterPackResult} onDependencyFormChange={setDependencyForm} onSaveDependency={saveDependency} onShowService={showService} onDeleteDependency={(dependencyId) => void deleteDependency(dependencyId)} onPreviewStarterPack={() => void previewDependencyStarterPack()} onApplyStarterPack={() => void applyDependencyStarterPack()} />}
 
     {activeView === 'incidents' && <IncidentsView incidents={incidents} visibleIncidents={visibleIncidents} incidentFilter={incidentFilter} adminControls={adminControls} onIncidentFilterChange={setIncidentFilter} onResolveIncident={(incidentId) => void resolveIncident(incidentId)} />}
   </main>;

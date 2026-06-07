@@ -64,6 +64,53 @@ function sourceSupportsProxmoxSync(source: BackupSourceRow) {
   return haystack.includes('proxmox') || haystack.includes('pbs');
 }
 
+
+function upsertDefaultProxmoxSource() {
+  db.prepare(`
+    INSERT INTO backup_sources (name, kind, endpoint, status, notes)
+    VALUES ('Proxmox Backup Server', 'pbs', ?, 'unknown', 'Default read-only PBS sync source managed by Homelab Ledger.')
+    ON CONFLICT(name) DO UPDATE SET
+      kind = excluded.kind,
+      endpoint = excluded.endpoint,
+      notes = excluded.notes,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(process.env.PBS_API_URL ?? '');
+  return db.prepare('SELECT id, name, kind, endpoint, status FROM backup_sources WHERE name = ?').get('Proxmox Backup Server') as BackupSourceRow;
+}
+
+async function syncProxmoxSource(source: BackupSourceRow) {
+  const dashboard = await getProxmoxDashboard();
+  if (!dashboard.configured || dashboard.errors?.length) {
+    db.prepare("UPDATE backup_sources SET status = 'degraded', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(source.id);
+    return {
+      ok: false,
+      mode: 'proxmox-pbs',
+      synced: 0,
+      errors: dashboard.errors ?? ['Proxmox/PBS connector is not configured']
+    };
+  }
+
+  const snapshots = (dashboard.pbsSnapshots ?? []) as PbsSnapshot[];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const snapshot of snapshots) upsertBackupArtifact(source.id, snapshot);
+    db.prepare("UPDATE backup_sources SET status = 'healthy', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(source.id);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+
+  return {
+    ok: true,
+    mode: 'proxmox-pbs',
+    synced: snapshots.length,
+    datastore: dashboard.datastore,
+    sourceId: source.id,
+    message: `Synced ${snapshots.length} PBS snapshot artifact(s).`
+  };
+}
+
 function upsertBackupArtifact(sourceId: number, snapshot: PbsSnapshot) {
   return db.prepare(`
     INSERT INTO backup_artifacts (source_id, service_id, external_id, workload_ref, kind, status, backup_started_at, backup_finished_at, size_bytes, verified_at, notes)
@@ -194,34 +241,11 @@ export async function registerBackupRoutes(app: FastifyInstance) {
       };
     }
 
-    const dashboard = await getProxmoxDashboard();
-    if (!dashboard.configured || dashboard.errors?.length) {
-      db.prepare("UPDATE backup_sources SET status = 'degraded', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
-      return {
-        ok: false,
-        mode: 'proxmox-pbs',
-        synced: 0,
-        errors: dashboard.errors ?? ['Proxmox/PBS connector is not configured']
-      };
-    }
+    return syncProxmoxSource(source);
+  });
 
-    const snapshots = (dashboard.pbsSnapshots ?? []) as PbsSnapshot[];
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      for (const snapshot of snapshots) upsertBackupArtifact(id, snapshot);
-      db.prepare("UPDATE backup_sources SET status = 'healthy', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
-      db.exec('COMMIT');
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
-
-    return {
-      ok: true,
-      mode: 'proxmox-pbs',
-      synced: snapshots.length,
-      datastore: dashboard.datastore,
-      message: `Synced ${snapshots.length} PBS snapshot artifact(s).`
-    };
+  app.post('/api/backup-sources/sync-proxmox', async () => {
+    const source = upsertDefaultProxmoxSource();
+    return syncProxmoxSource(source);
   });
 }

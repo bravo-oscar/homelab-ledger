@@ -118,6 +118,9 @@ describe('API integration smoke', () => {
     expect(pbsSync.statusCode).toBe(200);
     expect(pbsSync.body).toMatchObject({ ok: false, mode: 'proxmox-pbs', synced: 0 });
     expect(pbsSync.body.errors[0]).toContain('connector');
+    const defaultPbsSync = await jsonInject<{ ok: boolean; mode: string; synced: number; errors: string[] }>(api.app, '/api/backup-sources/sync-proxmox', { method: 'POST' });
+    expect(defaultPbsSync.statusCode).toBe(200);
+    expect(defaultPbsSync.body).toMatchObject({ ok: false, mode: 'proxmox-pbs', synced: 0 });
 
     api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes) VALUES (?, 'api-test-incident', 'warning', 'open', '')").run(service.body.id);
     const incidents = await jsonInject<Array<{ title: string }>>(api.app, '/api/incidents');
