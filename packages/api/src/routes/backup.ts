@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
+import { getProxmoxDashboard } from '../proxmoxClient.js';
 
 type BackupSourceInput = {
   name?: string;
@@ -24,11 +25,69 @@ type BackupArtifactInput = {
   notes?: string;
 };
 
+type BackupSourceRow = {
+  id: number;
+  name: string;
+  kind: string;
+  endpoint: string;
+  status: string;
+};
+
+type PbsSnapshot = {
+  backupType?: string;
+  backupId?: string;
+  vmid?: number | null;
+  backupAt?: string | null;
+  size?: number | null;
+  verification?: unknown;
+};
+
 function requiredString(value: unknown, field: string) {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`${field} is required`);
   }
   return value.trim();
+}
+
+function snapshotExternalId(snapshot: PbsSnapshot) {
+  return `${snapshot.backupType ?? 'backup'}/${snapshot.backupId ?? 'unknown'}/${snapshot.backupAt ?? 'unknown'}`;
+}
+
+function snapshotStatus(snapshot: PbsSnapshot) {
+  const verification = String(snapshot.verification ?? '').toLowerCase();
+  if (verification.includes('fail')) return 'failed';
+  return 'available';
+}
+
+function sourceSupportsProxmoxSync(source: BackupSourceRow) {
+  const haystack = `${source.kind} ${source.name} ${source.endpoint}`.toLowerCase();
+  return haystack.includes('proxmox') || haystack.includes('pbs');
+}
+
+function upsertBackupArtifact(sourceId: number, snapshot: PbsSnapshot) {
+  return db.prepare(`
+    INSERT INTO backup_artifacts (source_id, service_id, external_id, workload_ref, kind, status, backup_started_at, backup_finished_at, size_bytes, verified_at, notes)
+    VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+    ON CONFLICT(source_id, external_id) DO UPDATE SET
+      workload_ref = excluded.workload_ref,
+      kind = excluded.kind,
+      status = excluded.status,
+      backup_started_at = excluded.backup_started_at,
+      backup_finished_at = excluded.backup_finished_at,
+      size_bytes = excluded.size_bytes,
+      notes = excluded.notes,
+      updated_at = CURRENT_TIMESTAMP
+  `).run(
+    sourceId,
+    snapshotExternalId(snapshot),
+    snapshot.vmid ? String(snapshot.vmid) : String(snapshot.backupId ?? ''),
+    snapshot.backupType ?? 'backup',
+    snapshotStatus(snapshot),
+    snapshot.backupAt ?? null,
+    snapshot.backupAt ?? null,
+    snapshot.size ?? null,
+    `Synced from PBS snapshot for workload ${snapshot.backupId ?? 'unknown'}`
+  );
 }
 
 export async function registerBackupRoutes(app: FastifyInstance) {
@@ -118,13 +177,51 @@ export async function registerBackupRoutes(app: FastifyInstance) {
       ?? db.prepare('SELECT * FROM backup_artifacts WHERE source_id = ? AND external_id = ?').get(body.source_id, externalId);
   });
 
-  app.post<{ Params: { id: string } }>('/api/backup-sources/:id/sync', async (request) => {
+  app.post<{ Params: { id: string } }>('/api/backup-sources/:id/sync', async (request, reply) => {
     const id = Number(request.params.id);
-    db.prepare("UPDATE backup_sources SET status = 'sync-pending', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
+    const source = db.prepare('SELECT id, name, kind, endpoint, status FROM backup_sources WHERE id = ?').get(id) as BackupSourceRow | undefined;
+    if (!source) {
+      reply.status(404);
+      return { ok: false, message: 'Backup source not found' };
+    }
+    if (!sourceSupportsProxmoxSync(source)) {
+      db.prepare("UPDATE backup_sources SET status = 'sync-pending', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
+      return {
+        ok: true,
+        mode: 'manual-review',
+        synced: 0,
+        message: 'No read-only sync connector matches this source yet. Source marked sync-pending so it appears in operator review.'
+      };
+    }
+
+    const dashboard = await getProxmoxDashboard();
+    if (!dashboard.configured || dashboard.errors?.length) {
+      db.prepare("UPDATE backup_sources SET status = 'degraded', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
+      return {
+        ok: false,
+        mode: 'proxmox-pbs',
+        synced: 0,
+        errors: dashboard.errors ?? ['Proxmox/PBS connector is not configured']
+      };
+    }
+
+    const snapshots = (dashboard.pbsSnapshots ?? []) as PbsSnapshot[];
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const snapshot of snapshots) upsertBackupArtifact(id, snapshot);
+      db.prepare("UPDATE backup_sources SET status = 'healthy', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(id);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+
     return {
       ok: true,
-      mode: 'manual-placeholder',
-      message: 'Read-only Proxmox/PBS sync is planned, but not wired yet. Source marked sync-pending so it appears in operator review.'
+      mode: 'proxmox-pbs',
+      synced: snapshots.length,
+      datastore: dashboard.datastore,
+      message: `Synced ${snapshots.length} PBS snapshot artifact(s).`
     };
   });
 }

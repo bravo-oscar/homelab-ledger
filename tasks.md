@@ -839,3 +839,37 @@ Goal: Add an all-in-one quick-view dashboard that combines live Proxmox/PBS data
 - Rollback: revert this commit.
 - Blockers: none.
 - Last Heartbeat Update: 2026-06-04 15:24 CDT
+
+---
+
+# Project: Homelab Ledger Big Sprint - Phase 3 to Operator-Grade
+Goal: Turn Homelab Ledger from a useful MVP dashboard into an operator-grade HomeOps console centered on backup truth, recovery evidence, dependency awareness, and safe next actions.
+
+## Progress
+- [ ] Step 1: Deploy/update runtime env for current Proxmox/PBS tier config -> Status: Blocked, Claw VM TCP to Ledger/PVE/PBS still times out until restart/VLAN move
+- [ ] Step 2: Record the proven `LXC 100 -> LXC 910` restore test as a real recovery point -> Status: Blocked, needs live Ledger API access or manual DB/API entry after restart
+- [x] Step 3: Add/read sync path from Proxmox/PBS dashboard data into backup sources/artifacts -> Status: Done, route now syncs PBS snapshots into backup_artifacts when PVE/PBS env is configured
+- [ ] Step 4: Add backup job coverage checks: each protected tier VMID should belong to an enabled backup job -> Status: Pending
+- [ ] Step 5: Add restore-test freshness checks and dashboard risk cards -> Status: Pending
+- [ ] Step 6: Improve Infrastructure UI with tier summary, job schedule summary, and actionable backup warnings -> Status: Pending
+- [ ] Step 7: Add dependency starter pack for Proxmox, PBS, Caddy, UGREEN, Unraid, and core apps -> Status: Pending
+- [ ] Step 8: Add tests for backup sync/coverage/risk logic -> Status: Running, integration coverage added for manual sync and not-configured Proxmox/PBS path
+- [ ] Step 9: Run full QA: npm test, npm run check, npm run build, and API smoke where possible -> Status: Pending
+
+## State/Context
+- Project path: `/home/claudio/.openclaw/workspace/projects/homelab-ledger`
+- Current repo branch: main
+- Backup jobs are believed good after Bo created/enabled tiers and reran jobs.
+- Current tiers:
+  - Tier 0: `103,107,117,129`, daily `02:30`
+  - Tier 1: `100,133,124,125,134`, Mon/Wed/Fri `02:00`
+  - Tier 2: `120,128,106,130`, Sunday `03:00`
+  - Tier 3: `101,108,109,110,111,112,115,116`, monthly cold/unused systems
+- Latest local commit before sprint: `a5d4725 Add Tier 3 Proxmox backup awareness`
+- Runtime deployment still needs `/etc/homelab-ledger.env` updated with `WORKLOAD_TIER3_VMIDS` and service restart.
+- Claw VM may still be VLAN-restricted from direct PVE/PBS/Ledger TCP access until Bo moves/reboots it. If blocked, implement/test locally and give exact deploy commands.
+- Safety: Homelab Ledger connector remains read-only for PVE/PBS. No prune, delete, restore, or backup-trigger automation without explicit confirmation.
+- Last Heartbeat Update: 2026-06-06 22:56 CDT
+
+## QA
+- Partial QA passed for Step 3: `npm test`, `npm run check`, and `npm run build`. Full sprint QA still pending.

@@ -95,6 +95,17 @@ describe('API integration smoke', () => {
     const backupArtifact = await jsonInject<{ id: number }>(api.app, '/api/backup-artifacts', { method: 'POST', body: { source_id: backupSource.body.id, service_id: service.body.id, external_id: 'vm/100/2026-06-04', kind: 'snapshot', status: 'available' } });
     expect(backupArtifact.statusCode).toBe(201);
 
+    const manualSource = await jsonInject<{ id: number }>(api.app, '/api/backup-sources', { method: 'POST', body: { name: 'api-test-manual-backups', kind: 'manual' } });
+    expect(manualSource.statusCode).toBe(201);
+    const manualSync = await jsonInject<{ ok: boolean; mode: string; synced: number }>(api.app, `/api/backup-sources/${manualSource.body.id}/sync`, { method: 'POST' });
+    expect(manualSync.statusCode).toBe(200);
+    expect(manualSync.body).toMatchObject({ ok: true, mode: 'manual-review', synced: 0 });
+
+    const pbsSync = await jsonInject<{ ok: boolean; mode: string; synced: number; errors: string[] }>(api.app, `/api/backup-sources/${backupSource.body.id}/sync`, { method: 'POST' });
+    expect(pbsSync.statusCode).toBe(200);
+    expect(pbsSync.body).toMatchObject({ ok: false, mode: 'proxmox-pbs', synced: 0 });
+    expect(pbsSync.body.errors[0]).toContain('connector');
+
     api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes) VALUES (?, 'api-test-incident', 'warning', 'open', '')").run(service.body.id);
     const incidents = await jsonInject<Array<{ title: string }>>(api.app, '/api/incidents');
     expect(incidents.statusCode).toBe(200);
