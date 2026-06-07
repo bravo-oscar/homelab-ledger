@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { ActiveView, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
@@ -51,6 +51,7 @@ function App() {
   const [starterPackResult, setStarterPackResult] = useState<DependencyStarterPackResult | null>(null);
   const [opsMessage, setOpsMessage] = useState<string | null>(null);
   const [recoveryPoints, setRecoveryPoints] = useState<RecoveryPoint[]>([]);
+  const [backupArtifacts, setBackupArtifacts] = useState<BackupArtifact[]>([]);
   const [blastRadius, setBlastRadius] = useState<BlastRadius[]>([]);
   const [proxmox, setProxmox] = useState<ProxmoxDashboard | null>(null);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
@@ -98,10 +99,10 @@ function App() {
   async function load() {
     setError(null);
     try {
-      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, blastData, proxmoxData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard')
+      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, backupArtifactData, blastData, proxmoxData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BackupArtifact[]>('/api/backup-artifacts'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard')
       ]);
-      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBlastRadius(blastData); setProxmox(proxmoxData);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBackupArtifacts(backupArtifactData); setBlastRadius(blastData); setProxmox(proxmoxData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
 
@@ -547,7 +548,7 @@ function App() {
 
     {activeView === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={selectedServiceId} histories={histories} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void deleteService(serviceId)} onClearFilters={() => { setSearch(''); setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }} onAddService={() => openAdminForNew('service')} />}
 
-    {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
+    {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
 
     {activeView === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} dependencyForm={dependencyForm} busy={busy} starterPackResult={starterPackResult} onDependencyFormChange={setDependencyForm} onSaveDependency={saveDependency} onShowService={showService} onDeleteDependency={(dependencyId) => void deleteDependency(dependencyId)} onPreviewStarterPack={() => void previewDependencyStarterPack()} onApplyStarterPack={() => void applyDependencyStarterPack()} />}
 
