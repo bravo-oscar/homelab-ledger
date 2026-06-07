@@ -74,9 +74,10 @@ PBS_API_TOKEN_SECRET=REDACTED
 PBS_DATASTORE=UGREEN_PBS
 PROXMOX_ALLOW_SELF_SIGNED=true
 PROXY_BASE_DOMAIN=example.lab
-WORKLOAD_TIER0_VMIDS=101,102
-WORKLOAD_TIER1_VMIDS=201,202
-WORKLOAD_TIER2_VMIDS=301,302
+WORKLOAD_TIER0_VMIDS=103,107,117,129
+WORKLOAD_TIER1_VMIDS=100,133,124,125,134
+WORKLOAD_TIER2_VMIDS=120,128,106,130
+WORKLOAD_TIER3_VMIDS=101,108,109,110,111,112,115,116
 ```
 
 Then restart:
@@ -85,7 +86,7 @@ Then restart:
 sudo systemctl restart homelab-ledger
 ```
 
-The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, PBS datastore status, and PBS datastore snapshots from `PBS_DATASTORE`. It does not trigger backups, restores, pruning, deletes, or writes.
+The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, PBS datastore status, and PBS datastore snapshots from `PBS_DATASTORE`. Workload tiers drive backup freshness policy: Tier 0 is stale after 2 days, Tier 1 after 4 days, Tier 2 after 10 days, and Tier 3 after 45 days. It does not trigger backups, restores, pruning, deletes, or writes.
 
 ## Data
 

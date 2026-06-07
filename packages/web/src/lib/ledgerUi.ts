@@ -73,6 +73,11 @@ export function backupLabel(item?: ProxmoxBackupFreshness) {
   return `${item.latestSnapshot.backupType ?? 'backup'} ${item.latestSnapshot.backupAt?.slice(0, 10) ?? ''} · ${age}`;
 }
 
+export function backupStatusClass(item?: ProxmoxBackupFreshness) {
+  if (!item?.latestSnapshot) return statusClass('degraded');
+  return statusClass(item.backupStatus === 'stale' ? 'degraded' : 'healthy');
+}
+
 export function hostHealth(host: Host, services: Service[]) {
   const linked = services.filter(service => service.host_id === host.id);
   if (linked.length === 0) return { status: 'unknown', label: 'no services yet' };

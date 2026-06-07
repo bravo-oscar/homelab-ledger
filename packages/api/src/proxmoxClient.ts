@@ -86,10 +86,26 @@ function workloadTier(vmid: unknown) {
   const tier0 = vmidSetFromEnv('WORKLOAD_TIER0_VMIDS');
   const tier1 = vmidSetFromEnv('WORKLOAD_TIER1_VMIDS');
   const tier2 = vmidSetFromEnv('WORKLOAD_TIER2_VMIDS');
+  const tier3 = vmidSetFromEnv('WORKLOAD_TIER3_VMIDS');
   if (tier0.has(id)) return 'tier0';
   if (tier1.has(id)) return 'tier1';
   if (tier2.has(id)) return 'tier2';
+  if (tier3.has(id)) return 'tier3';
   return 'unclassified';
+}
+
+function staleAfterDays(tier: unknown) {
+  switch (tier) {
+    case 'tier0': return 2;
+    case 'tier1': return 4;
+    case 'tier2': return 10;
+    case 'tier3': return 45;
+    default: return null;
+  }
+}
+
+function isProtectedTier(tier: unknown) {
+  return ['tier0', 'tier1', 'tier2', 'tier3'].includes(String(tier));
 }
 
 function vmidSetFromEnv(name: string) {
@@ -256,10 +272,22 @@ export async function getProxmoxDashboard() {
   const backupFreshness = workloads.map(workload => {
     const vmid = Number(workload.vmid);
     const snapshot = Number.isFinite(vmid) ? latestBackups[String(vmid)] : undefined;
-    return { vmid, name: workload.name, type: workload.type, tier: workload.tier, status: workload.status, latestSnapshot: snapshot ?? null, ageDays: backupAgeDays(snapshot) };
+    const ageDays = backupAgeDays(snapshot);
+    const staleThresholdDays = staleAfterDays(workload.tier);
+    return {
+      vmid,
+      name: workload.name,
+      type: workload.type,
+      tier: workload.tier,
+      status: workload.status,
+      latestSnapshot: snapshot ?? null,
+      ageDays,
+      staleThresholdDays,
+      backupStatus: !snapshot ? 'missing' : typeof ageDays === 'number' && typeof staleThresholdDays === 'number' && ageDays > staleThresholdDays ? 'stale' : 'fresh'
+    };
   });
-  const missingBackups = backupFreshness.filter(item => ['tier0', 'tier1'].includes(String(item.tier)) && !item.latestSnapshot);
-  const staleBackups = backupFreshness.filter(item => ['tier0', 'tier1'].includes(String(item.tier)) && typeof item.ageDays === 'number' && item.ageDays > 2);
+  const missingBackups = backupFreshness.filter(item => isProtectedTier(item.tier) && !item.latestSnapshot);
+  const staleBackups = backupFreshness.filter(item => isProtectedTier(item.tier) && item.backupStatus === 'stale');
 
   return {
     configured: true,
