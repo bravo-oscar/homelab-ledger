@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, proxyWarnings, scanSizeHint, serviceTarget, statusClass, transportBadge } from './ledgerUi.js';
-import type { Host, ProxmoxBackupFreshness, Service } from '../types.js';
+import { backupLabel, certExpiryBadge, docsBadge, formatBytes, formatPercent, hostHealth, isRestoreTest, proxyWarnings, restoreTestStatus, scanSizeHint, serviceTarget, statusClass, transportBadge } from './ledgerUi.js';
+import type { Host, ProxmoxBackupFreshness, RecoveryPoint, Service } from '../types.js';
 
 const baseService: Service = {
   id: 1,
@@ -55,6 +55,17 @@ describe('ledger UI helpers', () => {
     expect(warnings).toContain('No desired hostname set');
     expect(warnings).toContain('Marked public exposure');
     expect(warnings).toContain('Currently plain HTTP');
+  });
+
+
+
+  it('tracks restore-test proof freshness', () => {
+    vi.setSystemTime(new Date('2026-06-01T00:00:00Z'));
+    const point: RecoveryPoint = { id: 1, label: 'Restore test LXC 100 to 910', kind: 'restore-test', status: 'available', artifact_ref: 'ct/100', notes: 'Booted recovered container', verified_at: '2026-05-15T00:00:00Z', review_after_days: 90, created_at: '2026-05-15T00:00:00Z' };
+    expect(isRestoreTest(point)).toBe(true);
+    expect(restoreTestStatus([point])).toMatchObject({ status: 'healthy', ageDays: 17 });
+    expect(restoreTestStatus([])).toMatchObject({ status: 'degraded', latest: null });
+    vi.useRealTimers();
   });
 
   it('builds documentation, transport, cert, host, and backup labels', () => {

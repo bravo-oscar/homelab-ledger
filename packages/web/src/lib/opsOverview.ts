@@ -1,5 +1,5 @@
 import type { BlastRadius, Check, Host, Incident, ProxmoxDashboard, RecoveryPoint, Service } from '../types.js';
-import { recoveryStatus } from './ledgerUi.js';
+import { recoveryStatus, restoreTestStatus } from './ledgerUi.js';
 
 export type OpsTile = {
   label: string;
@@ -47,6 +47,7 @@ export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; in
   const criticalServices = services.filter(service => ['critical', 'high'].includes(service.criticality));
   const criticalDown = criticalServices.filter(service => ['down', 'degraded'].includes(service.status));
   const staleRecovery = recoveryPoints.filter(point => ['stale', 'failed'].includes(recoveryStatus(point)));
+  const restoreProof = restoreTestStatus(recoveryPoints);
 
   const networkServices = services.filter(service => serviceMatches(service, ['pfsense', 'firewall', 'router', 'switch', 'dns', 'dhcp', 'gateway']));
   const proxyServices = services.filter(service => service.proxy_mode === 'caddy' || serviceMatches(service, ['caddy', 'proxy']));
@@ -66,7 +67,7 @@ export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; in
   const proxyDown = proxyServices.filter(service => service.status === 'down').length;
   const proxyDegraded = proxyServices.filter(service => service.status === 'degraded').length;
   const backupDown = backupServices.filter(service => service.status === 'down').length;
-  const backupDegraded = backupServices.filter(service => service.status === 'degraded').length + staleRecovery.length + failedBackups + staleBackups;
+  const backupDegraded = backupServices.filter(service => service.status === 'degraded').length + staleRecovery.length + failedBackups + staleBackups + (restoreProof.status === 'degraded' ? 1 : 0);
 
   const posture = statusFromCounts(openIncidents.length + criticalDown.length + proxmoxDown, proxmoxRiskCount + degradedServices.length + staleRecovery.length, unknownServices.length);
   const headline = posture === 'healthy' ? 'Homelab looks calm' : posture === 'down' ? 'Homelab needs attention' : posture === 'degraded' ? 'Homelab has rough edges' : 'Homelab needs more signal';
@@ -110,6 +111,7 @@ export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; in
         { label: 'Open incidents', value: String(openIncidents.length), status: statusFromCounts(openIncidents.length, 0), detail: 'Active incident tickets.' },
         { label: 'Backup services', value: String(backupServices.length), status: statusFromCounts(backupDown, backupDegraded, backupServices.length === 0 ? 1 : 0), detail: `${backupDown} down, ${backupDegraded} degraded/stale signals.` },
         { label: 'Recovery points', value: String(recoveryPoints.length), status: statusFromCounts(0, staleRecovery.length, recoveryPoints.length === 0 ? 1 : 0), detail: `${staleRecovery.length} stale or failed recovery point(s).` },
+        { label: 'Restore proof', value: restoreProof.ageDays === null ? 'missing' : `${restoreProof.ageDays}d`, status: restoreProof.status, detail: restoreProof.label },
         { label: 'Failed backup tasks', value: String(failedBackups), status: statusFromCounts(failedBackups, 0), detail: 'Failed tasks reported by Proxmox/PBS connector.' }
       ]
     }
@@ -121,6 +123,7 @@ export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; in
     ...(failedBackups > 0 ? [`${failedBackups} failed backup task(s)`] : []),
     ...(uncoveredBackups > 0 ? [`${uncoveredBackups} workload(s) missing enabled backup job coverage`] : []),
     ...(staleBackups > 0 ? [`${staleBackups} missing/stale PBS backup signal(s)`] : []),
+    ...(restoreProof.status === 'degraded' ? [`Restore-test proof: ${restoreProof.label}`] : []),
     ...staleRecovery.slice(0, 2).map(point => `Recovery stale: ${point.label}`)
   ].slice(0, 6);
 

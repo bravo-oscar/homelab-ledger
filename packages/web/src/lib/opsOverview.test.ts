@@ -28,7 +28,7 @@ const service = (overrides: Partial<Service> = {}): Service => ({
   notes: '',
   ...overrides
 });
-const recovery: RecoveryPoint = { id: 1, label: 'snapshot', kind: 'snapshot', status: 'available', artifact_ref: '', notes: '', verified_at: new Date().toISOString(), review_after_days: 30, created_at: new Date().toISOString(), freshness_status: 'available' };
+const recovery: RecoveryPoint = { id: 1, label: 'Restore test snapshot', kind: 'restore-test', status: 'available', artifact_ref: '', notes: '', verified_at: new Date().toISOString(), review_after_days: 30, created_at: new Date().toISOString(), freshness_status: 'available' };
 const proxmox: ProxmoxDashboard = { configured: true, nodes: [{ node: 'pve', summary: { status: 'online' }, status: {}, storage: [], failedBackupTasks: [], errors: [] }], workloads: [{ vmid: 100, name: 'app', status: 'running', tier: 'tier1' }], pbsSnapshots: [{}], backupFreshness: [], risk: { stoppedCritical: [], failedBackupTasks: [], storagePressure: [], missingBackups: [], staleBackups: [], uncoveredBackups: [] }, errors: [] };
 
 describe('opsOverview', () => {

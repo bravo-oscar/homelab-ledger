@@ -850,10 +850,10 @@ Goal: Turn Homelab Ledger from a useful MVP dashboard into an operator-grade Hom
 - [ ] Step 2: Record the proven `LXC 100 -> LXC 910` restore test as a real recovery point -> Status: Blocked, needs live Ledger API access or manual DB/API entry after restart
 - [x] Step 3: Add/read sync path from Proxmox/PBS dashboard data into backup sources/artifacts -> Status: Done, route now syncs PBS snapshots into backup_artifacts when PVE/PBS env is configured
 - [x] Step 4: Add backup job coverage checks: each protected tier VMID should belong to an enabled backup job -> Status: Done, dashboard now returns backupCoverage and uncoveredBackups risk
-- [ ] Step 5: Add restore-test freshness checks and dashboard risk cards -> Status: Pending
+- [x] Step 5: Add restore-test freshness checks and dashboard risk cards -> Status: Done, Recovery view and Ops Overview now flag missing/stale restore-test proof
 - [ ] Step 6: Improve Infrastructure UI with tier summary, job schedule summary, and actionable backup warnings -> Status: Running, uncovered backup job warnings and job coverage counts landed
 - [ ] Step 7: Add dependency starter pack for Proxmox, PBS, Caddy, UGREEN, Unraid, and core apps -> Status: Pending
-- [ ] Step 8: Add tests for backup sync/coverage/risk logic -> Status: Running, added backup policy helper tests plus ops overview uncovered-backup urgent test
+- [ ] Step 8: Add tests for backup sync/coverage/risk logic -> Status: Running, added backup policy helper tests, restore-proof helper tests, and ops overview risk tests
 - [ ] Step 9: Run full QA: npm test, npm run check, npm run build, and API smoke where possible -> Status: Pending
 
 ## State/Context
@@ -869,7 +869,7 @@ Goal: Turn Homelab Ledger from a useful MVP dashboard into an operator-grade Hom
 - Runtime deployment still needs `/etc/homelab-ledger.env` updated with `WORKLOAD_TIER3_VMIDS` and service restart.
 - Claw VM may still be VLAN-restricted from direct PVE/PBS/Ledger TCP access until Bo moves/reboots it. If blocked, implement/test locally and give exact deploy commands.
 - Safety: Homelab Ledger connector remains read-only for PVE/PBS. No prune, delete, restore, or backup-trigger automation without explicit confirmation.
-- Last Heartbeat Update: 2026-06-06 22:59 CDT
+- Last Heartbeat Update: 2026-06-06 23:01 CDT
 
 ## QA
-- Partial QA passed for Steps 3-4: `npm test`, `npm run check`, and `npm run build`. Full sprint QA still pending.
+- Partial QA passed for Steps 3-5: `npm test`, `npm run check`, and `npm run build`. Full sprint QA still pending.

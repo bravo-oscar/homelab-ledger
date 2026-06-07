@@ -78,6 +78,31 @@ export function backupStatusClass(item?: ProxmoxBackupFreshness) {
   return statusClass(item.backupStatus === 'stale' ? 'degraded' : 'healthy');
 }
 
+
+export function isRestoreTest(point: RecoveryPoint) {
+  const haystack = [point.kind, point.label, point.artifact_ref, point.notes].join(' ').toLowerCase();
+  return haystack.includes('restore') || haystack.includes('recovery test') || haystack.includes('recovered');
+}
+
+export function latestRestoreTest(recoveryPoints: RecoveryPoint[]) {
+  return recoveryPoints
+    .filter(isRestoreTest)
+    .sort((a, b) => Date.parse(b.verified_at) - Date.parse(a.verified_at))[0] ?? null;
+}
+
+export function restoreTestStatus(recoveryPoints: RecoveryPoint[], staleAfterDays = 90) {
+  const latest = latestRestoreTest(recoveryPoints);
+  if (!latest) return { status: 'degraded' as const, label: 'No restore test recorded', latest: null, ageDays: null, staleAfterDays };
+  const ageDays = Math.floor((Date.now() - Date.parse(latest.verified_at)) / 86_400_000);
+  return {
+    status: Number.isFinite(ageDays) && ageDays <= staleAfterDays ? 'healthy' as const : 'degraded' as const,
+    label: Number.isFinite(ageDays) ? `Latest restore test ${ageDays}d ago` : 'Latest restore test age unknown',
+    latest,
+    ageDays: Number.isFinite(ageDays) ? ageDays : null,
+    staleAfterDays
+  };
+}
+
 export function hostHealth(host: Host, services: Service[]) {
   const linked = services.filter(service => service.host_id === host.id);
   if (linked.length === 0) return { status: 'unknown', label: 'no services yet' };
