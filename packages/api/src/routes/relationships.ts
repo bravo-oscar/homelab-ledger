@@ -7,6 +7,58 @@ type DependencyInput = {
   notes?: string;
 };
 
+type ServiceRow = {
+  id: number;
+  name: string;
+  kind: string;
+  host_name?: string | null;
+  backup_policy: string;
+  backup_method: string;
+  proxy_mode: string;
+  notes: string;
+};
+
+type StarterDependency = { service_id: number; depends_on_service_id: number; notes: string };
+
+function serviceHaystack(service: ServiceRow) {
+  return [service.name, service.kind, service.host_name, service.backup_policy, service.backup_method, service.proxy_mode, service.notes].join(' ').toLowerCase();
+}
+
+function findService(services: ServiceRow[], terms: string[]) {
+  return services.find(service => terms.some(term => serviceHaystack(service).includes(term)));
+}
+
+function pushDependency(items: StarterDependency[], service: ServiceRow | undefined, upstream: ServiceRow | undefined, notes: string) {
+  if (!service || !upstream || service.id === upstream.id) return;
+  if (items.some(item => item.service_id === service.id && item.depends_on_service_id === upstream.id)) return;
+  items.push({ service_id: service.id, depends_on_service_id: upstream.id, notes });
+}
+
+function buildStarterDependencies(services: ServiceRow[]) {
+  const proxmox = findService(services, ['proxmox', 'pve']);
+  const pbs = findService(services, ['proxmox backup', 'pbs', 'backup server']);
+  const caddy = findService(services, ['caddy', 'proxy']);
+  const ugreen = findService(services, ['ugreen']);
+  const unraid = findService(services, ['unraid']);
+  const items: StarterDependency[] = [];
+
+  pushDependency(items, pbs, ugreen, 'PBS datastore lives on UGREEN-backed storage.');
+  pushDependency(items, caddy, proxmox, 'Caddy gateway is hosted on Proxmox infrastructure.');
+
+  for (const service of services) {
+    const haystack = serviceHaystack(service);
+    const isCore = [proxmox, pbs, caddy, ugreen, unraid].some(core => core?.id === service.id);
+    if (isCore) continue;
+    if (service.proxy_mode === 'caddy') pushDependency(items, service, caddy, 'Clean web route depends on Caddy reverse proxy.');
+    if (haystack.includes('pbs') || haystack.includes('backup')) pushDependency(items, service, pbs, 'Backup posture depends on Proxmox Backup Server.');
+    if (haystack.includes('proxmox') || haystack.includes('lxc') || haystack.includes('vm')) pushDependency(items, service, proxmox, 'Workload depends on Proxmox host availability.');
+    if (haystack.includes('media') || haystack.includes('arr') || haystack.includes('jellyfin') || haystack.includes('nextcloud')) pushDependency(items, service, unraid, 'Storage/app stack depends on NAS services.');
+  }
+
+  return items;
+}
+
+
 export async function registerRelationshipsRoutes(app: FastifyInstance) {
   app.get('/api/dependencies', async () => {
     return db.prepare(`
@@ -16,6 +68,43 @@ export async function registerRelationshipsRoutes(app: FastifyInstance) {
       JOIN services AS upstream ON upstream.id = dependencies.depends_on_service_id
       ORDER BY services.name, upstream.name
     `).all();
+  });
+
+
+  app.post<{ Querystring: { apply?: string } }>('/api/dependencies/starter-pack', async (request) => {
+    const services = db.prepare(`
+      SELECT services.id, services.name, services.kind, hosts.name AS host_name, services.backup_policy, services.backup_method, services.proxy_mode, services.notes
+      FROM services
+      LEFT JOIN hosts ON hosts.id = services.host_id
+      ORDER BY services.name
+    `).all() as ServiceRow[];
+    const candidates = buildStarterDependencies(services);
+    const existing = db.prepare('SELECT service_id, depends_on_service_id FROM dependencies').all() as Array<{ service_id: number; depends_on_service_id: number }>;
+    const creates = candidates.filter(candidate => !existing.some(item => item.service_id === candidate.service_id && item.depends_on_service_id === candidate.depends_on_service_id));
+
+    if (request.query.apply === 'true') {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const upsert = db.prepare(`
+          INSERT INTO dependencies (service_id, depends_on_service_id, notes)
+          VALUES (?, ?, ?)
+          ON CONFLICT(service_id, depends_on_service_id) DO UPDATE SET notes = excluded.notes
+        `);
+        for (const item of creates) upsert.run(item.service_id, item.depends_on_service_id, item.notes);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+
+    const byId = new Map(services.map(service => [service.id, service.name]));
+    return {
+      apply: request.query.apply === 'true',
+      candidates: creates.map(item => ({ ...item, service_name: byId.get(item.service_id), depends_on_service_name: byId.get(item.depends_on_service_id) })),
+      created: request.query.apply === 'true' ? creates.length : 0,
+      message: request.query.apply === 'true' ? `Created/updated ${creates.length} starter dependencies.` : 'Preview only. Re-run with ?apply=true to create these relationships.'
+    };
   });
 
 

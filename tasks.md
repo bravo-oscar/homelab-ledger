@@ -852,8 +852,8 @@ Goal: Turn Homelab Ledger from a useful MVP dashboard into an operator-grade Hom
 - [x] Step 4: Add backup job coverage checks: each protected tier VMID should belong to an enabled backup job -> Status: Done, dashboard now returns backupCoverage and uncoveredBackups risk
 - [x] Step 5: Add restore-test freshness checks and dashboard risk cards -> Status: Done, Recovery view and Ops Overview now flag missing/stale restore-test proof
 - [ ] Step 6: Improve Infrastructure UI with tier summary, job schedule summary, and actionable backup warnings -> Status: Running, uncovered backup job warnings and job coverage counts landed
-- [ ] Step 7: Add dependency starter pack for Proxmox, PBS, Caddy, UGREEN, Unraid, and core apps -> Status: Pending
-- [ ] Step 8: Add tests for backup sync/coverage/risk logic -> Status: Running, added backup policy helper tests, restore-proof helper tests, and ops overview risk tests
+- [x] Step 7: Add dependency starter pack for Proxmox, PBS, Caddy, UGREEN, Unraid, and core apps -> Status: Done, added preview/apply endpoint for inferred starter dependencies
+- [x] Step 8: Add tests for backup sync/coverage/risk logic -> Status: Done, added backup policy, restore-proof, ops overview, backup sync, and starter dependency integration tests
 - [ ] Step 9: Run full QA: npm test, npm run check, npm run build, and API smoke where possible -> Status: Pending
 
 ## State/Context
@@ -869,7 +869,7 @@ Goal: Turn Homelab Ledger from a useful MVP dashboard into an operator-grade Hom
 - Runtime deployment still needs `/etc/homelab-ledger.env` updated with `WORKLOAD_TIER3_VMIDS` and service restart.
 - Claw VM may still be VLAN-restricted from direct PVE/PBS/Ledger TCP access until Bo moves/reboots it. If blocked, implement/test locally and give exact deploy commands.
 - Safety: Homelab Ledger connector remains read-only for PVE/PBS. No prune, delete, restore, or backup-trigger automation without explicit confirmation.
-- Last Heartbeat Update: 2026-06-06 23:01 CDT
+- Last Heartbeat Update: 2026-06-06 23:03 CDT
 
 ## QA
-- Partial QA passed for Steps 3-5: `npm test`, `npm run check`, and `npm run build`. Full sprint QA still pending.
+- Partial QA passed for Steps 3-8: `npm test`, `npm run check`, and `npm run build`. Full sprint QA still pending.

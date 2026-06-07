@@ -89,6 +89,19 @@ describe('API integration smoke', () => {
     const dependency = await jsonInject<{ id: number }>(api.app, '/api/dependencies', { method: 'POST', body: { service_id: service.body.id, depends_on_service_id: upstreamService.body.id, notes: 'smoke dependency' } });
     expect(dependency.statusCode).toBe(201);
 
+
+    const caddy = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: created.body.id, name: 'Caddy Gateway', kind: 'proxy', criticality: 'high' } });
+    expect(caddy.statusCode).toBe(201);
+    const pbs = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: created.body.id, name: 'Proxmox Backup Server', kind: 'backup', criticality: 'critical' } });
+    expect(pbs.statusCode).toBe(201);
+    const starterPreview = await jsonInject<{ candidates: Array<{ service_name: string; depends_on_service_name: string }>; created: number }>(api.app, '/api/dependencies/starter-pack', { method: 'POST' });
+    expect(starterPreview.statusCode).toBe(200);
+    expect(starterPreview.body.created).toBe(0);
+    expect(starterPreview.body.candidates.some(item => item.service_name === 'api-test-service' && item.depends_on_service_name === 'Caddy Gateway')).toBe(true);
+    const starterApply = await jsonInject<{ created: number }>(api.app, '/api/dependencies/starter-pack?apply=true', { method: 'POST' });
+    expect(starterApply.statusCode).toBe(200);
+    expect(starterApply.body.created).toBeGreaterThan(0);
+
     const backupSource = await jsonInject<{ id: number }>(api.app, '/api/backup-sources', { method: 'POST', body: { name: 'api-test-pbs', kind: 'pbs' } });
     expect(backupSource.statusCode).toBe(201);
 
