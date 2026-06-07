@@ -57,7 +57,8 @@ export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; in
   const proxmoxRiskCount = (proxmox?.risk?.stoppedCritical?.length ?? 0) + (proxmox?.risk?.failedBackupTasks?.length ?? 0) + (proxmox?.risk?.missingBackups?.length ?? 0) + (proxmox?.risk?.staleBackups?.length ?? 0) + (proxmox?.risk?.storagePressure?.length ?? 0);
   const proxmoxDown = proxmox?.risk?.stoppedCritical?.length ?? 0;
   const failedBackups = proxmox?.risk?.failedBackupTasks?.length ?? 0;
-  const staleBackups = (proxmox?.risk?.missingBackups?.length ?? 0) + (proxmox?.risk?.staleBackups?.length ?? 0);
+  const uncoveredBackups = proxmox?.risk?.uncoveredBackups?.length ?? 0;
+  const staleBackups = (proxmox?.risk?.missingBackups?.length ?? 0) + (proxmox?.risk?.staleBackups?.length ?? 0) + uncoveredBackups;
   const pbsSnapshots = proxmox?.pbsSnapshots?.length ?? 0;
 
   const networkDown = networkServices.filter(service => service.status === 'down').length;
@@ -118,6 +119,7 @@ export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; in
     ...openIncidents.slice(0, 3).map(incident => `Incident: ${incident.title}`),
     ...criticalDown.slice(0, 3).map(service => `${service.name} is ${service.status}`),
     ...(failedBackups > 0 ? [`${failedBackups} failed backup task(s)`] : []),
+    ...(uncoveredBackups > 0 ? [`${uncoveredBackups} workload(s) missing enabled backup job coverage`] : []),
     ...(staleBackups > 0 ? [`${staleBackups} missing/stale PBS backup signal(s)`] : []),
     ...staleRecovery.slice(0, 2).map(point => `Recovery stale: ${point.label}`)
   ].slice(0, 6);

@@ -29,7 +29,7 @@ const service = (overrides: Partial<Service> = {}): Service => ({
   ...overrides
 });
 const recovery: RecoveryPoint = { id: 1, label: 'snapshot', kind: 'snapshot', status: 'available', artifact_ref: '', notes: '', verified_at: new Date().toISOString(), review_after_days: 30, created_at: new Date().toISOString(), freshness_status: 'available' };
-const proxmox: ProxmoxDashboard = { configured: true, nodes: [{ node: 'pve', summary: { status: 'online' }, status: {}, storage: [], failedBackupTasks: [], errors: [] }], workloads: [{ vmid: 100, name: 'app', status: 'running', tier: 'tier1' }], pbsSnapshots: [{}], backupFreshness: [], risk: { stoppedCritical: [], failedBackupTasks: [], storagePressure: [], missingBackups: [], staleBackups: [] }, errors: [] };
+const proxmox: ProxmoxDashboard = { configured: true, nodes: [{ node: 'pve', summary: { status: 'online' }, status: {}, storage: [], failedBackupTasks: [], errors: [] }], workloads: [{ vmid: 100, name: 'app', status: 'running', tier: 'tier1' }], pbsSnapshots: [{}], backupFreshness: [], risk: { stoppedCritical: [], failedBackupTasks: [], storagePressure: [], missingBackups: [], staleBackups: [], uncoveredBackups: [] }, errors: [] };
 
 describe('opsOverview', () => {
   it('builds a healthy overview with live proxmox and network records', () => {
@@ -40,9 +40,10 @@ describe('opsOverview', () => {
   });
 
   it('surfaces down critical services and backup risks', () => {
-    const risky = buildOpsOverview({ hosts: [host], services: [service({ status: 'down' })], incidents: [{ id: 1, title: 'broken', severity: 'critical', status: 'open', opened_at: '', notes: '' }], checks: [], recoveryPoints: [{ ...recovery, status: 'stale', freshness_status: 'stale' }], blastRadius: [], proxmox: { ...proxmox, risk: { stoppedCritical: [{ vmid: 100, name: 'app', status: 'stopped', tier: 'tier1' }], failedBackupTasks: [{}], storagePressure: [], missingBackups: [{ vmid: 100, name: 'app' }], staleBackups: [] } } });
+    const risky = buildOpsOverview({ hosts: [host], services: [service({ status: 'down' })], incidents: [{ id: 1, title: 'broken', severity: 'critical', status: 'open', opened_at: '', notes: '' }], checks: [], recoveryPoints: [{ ...recovery, status: 'stale', freshness_status: 'stale' }], blastRadius: [], proxmox: { ...proxmox, risk: { stoppedCritical: [{ vmid: 100, name: 'app', status: 'stopped', tier: 'tier1' }], failedBackupTasks: [{}], storagePressure: [], missingBackups: [{ vmid: 100, name: 'app' }], staleBackups: [], uncoveredBackups: [{ vmid: 200, name: 'unscheduled', tier: 'tier2', covered: false, jobIds: [] }] } } });
     expect(risky.posture).toBe('down');
     expect(risky.urgent.some(item => item.includes('Incident'))).toBe(true);
     expect(risky.urgent.some(item => item.includes('failed backup'))).toBe(true);
+    expect(risky.urgent.some(item => item.includes('missing enabled backup job coverage'))).toBe(true);
   });
 });

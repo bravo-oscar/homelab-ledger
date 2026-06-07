@@ -1,5 +1,6 @@
 import { request } from 'node:https';
 import { URL } from 'node:url';
+import { backupCoverage, isProtectedTier, staleAfterDays } from './proxmoxBackupPolicy.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -92,20 +93,6 @@ function workloadTier(vmid: unknown) {
   if (tier2.has(id)) return 'tier2';
   if (tier3.has(id)) return 'tier3';
   return 'unclassified';
-}
-
-function staleAfterDays(tier: unknown) {
-  switch (tier) {
-    case 'tier0': return 2;
-    case 'tier1': return 4;
-    case 'tier2': return 10;
-    case 'tier3': return 45;
-    default: return null;
-  }
-}
-
-function isProtectedTier(tier: unknown) {
-  return ['tier0', 'tier1', 'tier2', 'tier3'].includes(String(tier));
 }
 
 function vmidSetFromEnv(name: string) {
@@ -247,6 +234,7 @@ export async function getProxmoxDashboard() {
   const workloads = resources.filter(resource => ['qemu', 'lxc'].includes(String(resource.type)));
   const stoppedCritical = workloads.filter(resource => ['tier0', 'tier1'].includes(resource.tier) && resource.status !== 'running');
   const backupJobs = asArray(backupJobsResult);
+  const backupCoverageItems = backupCoverage(workloads, backupJobs);
   const storagePressure = nodeDetails.flatMap(node => node.storage).filter(storage => typeof storage.usage === 'number' && storage.usage >= 0.85);
 
   let pbsStatus: JsonObject | null = null;
@@ -288,6 +276,7 @@ export async function getProxmoxDashboard() {
   });
   const missingBackups = backupFreshness.filter(item => isProtectedTier(item.tier) && !item.latestSnapshot);
   const staleBackups = backupFreshness.filter(item => isProtectedTier(item.tier) && item.backupStatus === 'stale');
+  const uncoveredBackups = backupCoverageItems.filter(item => !item.covered);
 
   return {
     configured: true,
@@ -300,6 +289,7 @@ export async function getProxmoxDashboard() {
     pbsSnapshots,
     latestBackups,
     backupFreshness,
+    backupCoverage: backupCoverageItems,
     nodes: nodeDetails,
     resources,
     workloads,
@@ -309,7 +299,8 @@ export async function getProxmoxDashboard() {
       failedBackupTasks: nodeDetails.flatMap(node => node.failedBackupTasks),
       storagePressure,
       missingBackups,
-      staleBackups
+      staleBackups,
+      uncoveredBackups
     },
     errors: [errorMessage(version), errorMessage(nodesResult), errorMessage(resourcesResult), errorMessage(backupJobsResult), pbsError, pbsSnapshotError].filter(Boolean)
   };
