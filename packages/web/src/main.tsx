@@ -33,6 +33,7 @@ import { checkToForm, hostToForm, serviceToForm } from './lib/formMappers.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from './lib/formPayloads.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { restoreOrder as selectRestoreOrder, serviceDownstreamImpact } from './lib/dependencyImpact.js';
+import { buildHostImpact } from './lib/hostImpact.js';
 import { buildLabQualityReport } from './lib/labQuality.js';
 import { buildOpsOverview } from './lib/opsOverview.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
@@ -479,6 +480,7 @@ function App() {
   const selectedDependents = selectSelectedDependents(dependencies, selectedService);
   const selectedDownstreamImpact = selectedService ? serviceDownstreamImpact(blastRadius, selectedService.id) : undefined;
   const selectedRestoreOrder = selectedService ? selectRestoreOrder(selectedService.id, dependencies, services, recoveryPoints) : undefined;
+  const selectedHostImpact = selectedHost ? buildHostImpact(selectedHost, hosts, services, dependencies) : undefined;
 
   const visibleIncidents = incidents.filter(incident => incidentFilter === 'all' || incident.status === incidentFilter);
   const hostByIp = new Map(hosts.filter(host => host.ip_address).map(host => [host.ip_address, host]));
@@ -517,7 +519,7 @@ function App() {
 
     {activeView === 'inventory' && <InventoryToolbar search={search} statusFilter={statusFilter} criticalityFilter={criticalityFilter} adminControls={adminControls} filtersActive={filtersActive} onSearchChange={setSearch} onStatusFilterChange={setStatusFilter} onCriticalityFilterChange={setCriticalityFilter} onAddDevice={() => openAdminForNew('device')} onAddService={() => openAdminForNew('service')} onClearFilters={() => { setSearch(''); setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }} />}
 
-    {activeView === 'inventory' && (selectedHost || selectedService) && <InventoryFocusPanel selectedHost={selectedHost} selectedService={selectedService} selectedDependsOn={selectedDependsOn} selectedDependents={selectedDependents} downstreamImpact={selectedDownstreamImpact} restoreOrder={selectedRestoreOrder} history={selectedService ? histories[selectedService.id] : undefined} adminControls={adminControls} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={openAdminForService} onShowService={showService} />}
+    {activeView === 'inventory' && (selectedHost || selectedService) && <InventoryFocusPanel selectedHost={selectedHost} selectedService={selectedService} selectedDependsOn={selectedDependsOn} selectedDependents={selectedDependents} hostImpact={selectedHostImpact} downstreamImpact={selectedDownstreamImpact} restoreOrder={selectedRestoreOrder} history={selectedService ? histories[selectedService.id] : undefined} adminControls={adminControls} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={openAdminForService} onShowService={showService} />}
 
     {activeView === 'dashboard' && <DashboardOperatorBrief adminControls={adminControls} openIncidents={incidents.filter(i => i.status === 'open').length} downServices={services.filter(service => service.status === 'down').length} staleRecoveryPoints={staleRecoveryPoints.length} unconfiguredServices={unconfiguredServices.length} proxyPlanItems={proxyPlanItems.length} onOpenIncidents={() => openIncidents('open')} onShowDownServices={() => showServices('down')} onOpenRecovery={() => setActiveView('recovery')} onOpenReview={() => setActiveView('review')} onOpenProxy={() => setActiveView('proxy')} />}
 

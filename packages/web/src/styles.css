@@ -135,6 +135,12 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .depNode:hover rect { stroke: #8dc8ff; }
 .depNode.selected rect { stroke: #8dc8ff; stroke-width: 2.4; fill: rgba(20,38,66,.95); }
 .depNode.dim { opacity: .32; }
+.hostImpact { margin: 12px 0; }
+.hostImpact .blastHint { margin-top: 0; }
+.statusDot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; vertical-align: middle; margin-right: 3px; background: #9fb4d8; }
+.statusDot.healthy, .statusDot.up { background: #79ffa8; }
+.statusDot.down, .statusDot.failed { background: #ff6868; }
+.statusDot.degraded { background: #ffce64; }
 .mini .manageActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inlineManage { margin-top: 8px; }
 .app { width: min(1180px, calc(100% - 320px)); margin-left: 280px; margin-right: auto; transition: margin-left .18s ease, width .18s ease; }
