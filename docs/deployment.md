@@ -39,6 +39,29 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now homelab-ledger
 ```
 
+## Where configuration lives (important)
+
+The running systemd service reads its environment **only** from
+`/etc/homelab-ledger.env` (see `EnvironmentFile=` in
+`deploy/homelab-ledger.service`). The app has no `dotenv` loader, so it does
+**not** read any `.env` inside `/opt/homelab-ledger`.
+
+- Real config + secrets (PVE/PBS/pfSense tokens): `/etc/homelab-ledger.env`
+- `/opt/homelab-ledger/.env.example`: just the tracked template. Seeing only
+  `.env.example` there is normal — there is no `/opt/homelab-ledger/.env` in use.
+- `.env` is git-ignored, so `git pull`, `npm ci`, `npm run build`, and
+  `update-lxc.sh` never create, overwrite, or delete it. Editing `.env.example`
+  in the repo cannot affect your deployed config.
+- The `cp .env.example .env` step under Docker Compose is for that flow only;
+  the systemd deployment uses `/etc/homelab-ledger.env` instead.
+
+To confirm what the service uses:
+
+```bash
+sudo systemctl cat homelab-ledger | grep EnvironmentFile
+sudo ls -l /etc/homelab-ledger.env
+```
+
 ## Update from Git
 
 Preferred:
@@ -87,6 +110,27 @@ sudo systemctl restart homelab-ledger
 ```
 
 The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, PBS datastore status, and PBS datastore snapshots from `PBS_DATASTORE`. Workload tiers drive backup freshness policy: Tier 0 is stale after 2 days, Tier 1 after 4 days, Tier 2 after 10 days, and Tier 3 after 45 days. It does not trigger backups, restores, pruning, deletes, or writes.
+
+The live **Metrics** view reuses these same `PVE_API_*` tokens to pull per-node CPU/memory/network/load RRD time-series — no extra config is needed once the Proxmox connector is set.
+
+## Optional pfSense connector
+
+The Metrics view can also show pfSense system, gateway, and interface stats via
+the read-only [RESTful API v2 package](https://github.com/jaredhendrickson13/pfsense-api).
+Install `pfSense-pkg-RESTful_API` on the firewall, issue an API key, then add to
+`/etc/homelab-ledger.env`:
+
+```bash
+PFSENSE_API_URL=https://10.2.3.1
+PFSENSE_API_KEY=REDACTED
+# Header the key is sent in (RESTful API v2 default is X-API-Key).
+PFSENSE_API_KEY_HEADER=X-API-Key
+PFSENSE_ALLOW_SELF_SIGNED=true
+PFSENSE_API_TIMEOUT_MS=8000
+```
+
+Then `sudo systemctl restart homelab-ledger`. Until configured, the pfSense
+panel shows a clean "not configured" state. The connector is read-only.
 
 ## Data
 
