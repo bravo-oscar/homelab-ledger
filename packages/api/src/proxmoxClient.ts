@@ -184,6 +184,62 @@ function backupAgeDays(snapshot: ReturnType<typeof normalizePbsSnapshot> | undef
   return Math.floor((Date.now() - snapshot.backupTime * 1000) / 86_400_000);
 }
 
+function toNumberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function lastDefined(series: Array<number | null>): number | null {
+  for (let index = series.length - 1; index >= 0; index -= 1) {
+    if (series[index] !== null) return series[index];
+  }
+  return null;
+}
+
+export const RRD_TIMEFRAMES = ['hour', 'day', 'week', 'month', 'year'] as const;
+export type RrdTimeframe = (typeof RRD_TIMEFRAMES)[number];
+
+// Normalize Proxmox node RRD rows into parallel series for sparklines, plus the
+// most recent defined value of each so the UI can show a live "now" number.
+export function normalizeNodeSeries(rows: JsonObject[]) {
+  const time: Array<number | null> = [];
+  const cpu: Array<number | null> = [];
+  const mem: Array<number | null> = [];
+  const netin: Array<number | null> = [];
+  const netout: Array<number | null> = [];
+  const loadavg: Array<number | null> = [];
+  for (const row of rows) {
+    time.push(toNumberOrNull(row.time));
+    cpu.push(toNumberOrNull(row.cpu));
+    const memTotal = toNumberOrNull(row.memtotal);
+    const memUsed = toNumberOrNull(row.memused);
+    mem.push(memTotal && memTotal > 0 && memUsed !== null ? memUsed / memTotal : null);
+    netin.push(toNumberOrNull(row.netin));
+    netout.push(toNumberOrNull(row.netout));
+    loadavg.push(toNumberOrNull(row.loadavg));
+  }
+  return { time, cpu, mem, netin, netout, loadavg, latest: { cpu: lastDefined(cpu), mem: lastDefined(mem), netin: lastDefined(netin), netout: lastDefined(netout), loadavg: lastDefined(loadavg) } };
+}
+
+// Read-only RRD pull for live node charts. Per-node CPU/memory/network history
+// at the requested timeframe, using the same token as the dashboard.
+export async function getProxmoxMetrics(timeframe: string = 'hour') {
+  const pveConfigured = Boolean(process.env.PVE_API_URL && process.env.PVE_API_TOKEN_ID && process.env.PVE_API_TOKEN_SECRET);
+  const tf: RrdTimeframe = (RRD_TIMEFRAMES as readonly string[]).includes(timeframe) ? (timeframe as RrdTimeframe) : 'hour';
+  if (!pveConfigured) return { configured: false, timeframe: tf, nodes: [], errors: ['PVE connector is not configured'] };
+
+  const options = pveOptions();
+  const nodesResult = await fetchJson<JsonObject[]>(options, '/api2/json/nodes');
+  const nodes = asArray(nodesResult);
+  const nodeMetrics = await Promise.all(nodes.map(async node => {
+    const nodeName = String(node.node ?? 'unknown');
+    const rrd = await fetchJson<JsonObject[]>(options, `/api2/json/nodes/${encodeURIComponent(nodeName)}/rrddata?timeframe=${tf}&cf=AVERAGE`);
+    return { node: nodeName, status: String(node.status ?? 'unknown'), series: normalizeNodeSeries(asArray(rrd)), error: errorMessage(rrd) };
+  }));
+  return { configured: true, timeframe: tf, nodes: nodeMetrics, errors: [errorMessage(nodesResult)].filter(Boolean) };
+}
+
 export async function getProxmoxDashboard() {
   const pveConfigured = Boolean(process.env.PVE_API_URL && process.env.PVE_API_TOKEN_ID && process.env.PVE_API_TOKEN_SECRET);
   const pbsConfigured = Boolean(process.env.PBS_API_URL && process.env.PBS_API_TOKEN_ID && process.env.PBS_API_TOKEN_SECRET);

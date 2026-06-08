@@ -141,6 +141,26 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .statusDot.healthy, .statusDot.up { background: #79ffa8; }
 .statusDot.down, .statusDot.failed { background: #ff6868; }
 .statusDot.degraded { background: #ffce64; }
+.metricsControls { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.timeframeTabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.timeframeTabs button { text-transform: capitalize; }
+.liveDot { color: #79ffa8; font-weight: 800; text-transform: uppercase; font-size: .72rem; }
+.liveDot::before { content: '●'; margin-right: 5px; }
+.metricsGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.metricCard { display: grid; gap: 8px; }
+.sparkline { display: block; width: 100%; overflow: visible; }
+.gauge { display: grid; gap: 5px; }
+.gaugeHead { display: flex; justify-content: space-between; font-size: .82rem; color: #9fb4d8; }
+.gaugeHead strong { color: #e8ecf8; }
+.gaugeTrack { height: 8px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
+.gaugeFill { height: 100%; border-radius: 999px; transition: width .3s ease; }
+.gaugeFill.healthy { background: #79ffa8; }
+.gaugeFill.degraded { background: #ffce64; }
+.gaugeFill.down { background: #ff6868; }
+.metricNetRow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+.metricNetRow > div { display: grid; gap: 2px; }
+.metricNetRow strong { color: #e8ecf8; }
+@media (max-width: 850px) { .metricsGrid { grid-template-columns: 1fr; } .metricsControls { flex-direction: column; align-items: stretch; } }
 .mini .manageActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .inlineManage { margin-top: 8px; }
 .app { width: min(1180px, calc(100% - 320px)); margin-left: 280px; margin-right: auto; transition: margin-left .18s ease, width .18s ease; }

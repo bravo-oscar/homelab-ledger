@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
@@ -18,6 +18,7 @@ import { InventoryServiceList } from './components/InventoryServiceList.js';
 import { DiscoveryView } from './components/DiscoveryView.js';
 import { InfrastructureDashboard } from './components/InfrastructureDashboard.js';
 import { InventoryToolbar } from './components/InventoryToolbar.js';
+import { MetricsView } from './components/MetricsView.js';
 import { MonitoringView } from './components/MonitoringView.js';
 import { OpsOverviewDashboard } from './components/OpsOverviewDashboard.js';
 import { ProxyDnsView } from './components/ProxyDnsView.js';
@@ -90,6 +91,12 @@ function App() {
   const [proxyOnlyNeedsWork, setProxyOnlyNeedsWork] = useState(true);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const [dnsResults, setDnsResults] = useState<DnsVerifyResult[]>([]);
+  const [proxmoxMetrics, setProxmoxMetrics] = useState<ProxmoxMetrics | null>(null);
+  const [pfsense, setPfsense] = useState<PfsenseDashboard | null>(null);
+  const [metricsTimeframe, setMetricsTimeframe] = useState('hour');
+  const [metricsAutoRefresh, setMetricsAutoRefresh] = useState(true);
+  const [metricsUpdatedAt, setMetricsUpdatedAt] = useState<number | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(false);
 
   useEffect(() => {
     if (!scanStartedAt) return;
@@ -107,6 +114,28 @@ function App() {
       setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBackupArtifacts(backupArtifactData); setBlastRadius(blastData); setProxmox(proxmoxData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
+
+  async function loadMetrics(timeframe: string) {
+    setMetricsLoading(true);
+    try {
+      const [metricsData, pfsenseData] = await Promise.all([
+        jsonFetch<ProxmoxMetrics>(`/api/proxmox/metrics?timeframe=${encodeURIComponent(timeframe)}`),
+        jsonFetch<PfsenseDashboard>('/api/pfsense/dashboard')
+      ]);
+      setProxmoxMetrics(metricsData); setPfsense(pfsenseData); setMetricsUpdatedAt(Date.now());
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load metrics'); }
+    finally { setMetricsLoading(false); }
+  }
+
+  // Poll live metrics only while the Metrics view is open, so we don't hammer
+  // the connectors from other screens. Re-runs on timeframe or toggle changes.
+  useEffect(() => {
+    if (activeView !== 'metrics') return;
+    void loadMetrics(metricsTimeframe);
+    if (!metricsAutoRefresh) return;
+    const timer = window.setInterval(() => void loadMetrics(metricsTimeframe), 10000);
+    return () => window.clearInterval(timer);
+  }, [activeView, metricsTimeframe, metricsAutoRefresh]);
 
 
   async function syncPbsArtifacts() {
@@ -535,6 +564,7 @@ function App() {
 
 
     {activeView === 'infrastructure' && <InfrastructureDashboard proxmox={proxmox} busy={busy} onRefresh={() => void load()} onOpenRecovery={() => setActiveView('recovery')} onOpenInventory={() => setActiveView('inventory')} onSyncBackupArtifacts={() => void syncPbsArtifacts()} />}
+    {activeView === 'metrics' && <MetricsView metrics={proxmoxMetrics} pfsense={pfsense} timeframe={metricsTimeframe} autoRefresh={metricsAutoRefresh} updatedAt={metricsUpdatedAt} loading={metricsLoading} onTimeframeChange={setMetricsTimeframe} onToggleAutoRefresh={() => setMetricsAutoRefresh(value => !value)} onRefresh={() => void loadMetrics(metricsTimeframe)} />}
 
 
     {activeView === 'proxy' && <ProxyDnsView proxyDomain={proxyDomain} caddyTargetIp={caddyTargetIp} proxyOnlyNeedsWork={proxyOnlyNeedsWork} busy={busy} copyStatus={copyStatus} caddyPlan={caddyPlan} dnsPlan={dnsPlan} dnsResults={dnsResults} proxyPlanItems={proxyPlanItems} plainHttpCount={services.filter(service => service.url?.startsWith('http://')).length} adminControls={adminControls} onProxyDomainChange={setProxyDomain} onCaddyTargetIpChange={(value) => { setCaddyTargetIp(value); setDnsResults([]); }} onProxyOnlyNeedsWorkChange={setProxyOnlyNeedsWork} onCopyCaddyfile={() => void copyText('Caddyfile', caddyPlan)} onCopyDnsPlan={() => void copyText('DNS plan', dnsPlan)} onVerifyDns={() => void verifyDnsPlan()} onShowService={showService} onEditService={editService} />}

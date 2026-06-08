@@ -11,7 +11,7 @@ type SideNavProps = {
 };
 
 const navGroups: Array<{ label: string; items: NavItem[] }> = [
-  { label: 'Overview', items: [{ view: 'dashboard', label: 'Dashboard', icon: '⌂' }, { view: 'infrastructure', label: 'Infrastructure', icon: '▣' }, { view: 'review', label: 'Review Queue', icon: '◇' }, { view: 'incidents', label: 'Incidents', icon: '!' }] },
+  { label: 'Overview', items: [{ view: 'dashboard', label: 'Dashboard', icon: '⌂' }, { view: 'infrastructure', label: 'Infrastructure', icon: '▣' }, { view: 'metrics', label: 'Metrics', icon: '∿' }, { view: 'review', label: 'Review Queue', icon: '◇' }, { view: 'incidents', label: 'Incidents', icon: '!' }] },
   { label: 'Inventory', items: [{ view: 'inventory', label: 'Devices & Services', icon: '▦' }, { view: 'admin', label: 'Add / Edit', icon: '+', admin: true }, { view: 'import', label: 'Bulk Import', icon: '⇪', admin: true }, { view: 'discovery', label: 'Discovery', icon: '⌕', admin: true }] },
   { label: 'Operations', items: [{ view: 'monitoring', label: 'Monitoring', icon: '◉' }, { view: 'proxy', label: 'Proxy / DNS', icon: '⇥' }, { view: 'relationships', label: 'Relationships', icon: '⇄' }, { view: 'recovery', label: 'Recovery', icon: '↺' }] }
 ];

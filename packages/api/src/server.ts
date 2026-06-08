@@ -15,6 +15,7 @@ import { registerDnsRoutes } from './routes/dns.js';
 import { registerHostRoutes } from './routes/hosts.js';
 import { registerImportExportRoutes } from './routes/importExport.js';
 import { registerIncidentsRoutes } from './routes/incidents.js';
+import { registerMetricsRoutes } from './routes/metrics.js';
 import { registerRecoveryRoutes } from './routes/recovery.js';
 import { registerRelationshipsRoutes } from './routes/relationships.js';
 import { registerRisksRoutes } from './routes/risks.js';
@@ -65,6 +66,7 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
   await registerIncidentsRoutes(app);
   await registerCheckRoutes(app);
   await registerDiscoveryRoutes(app);
+  await registerMetricsRoutes(app);
 
   const __dirname = dirname(fileURLToPath(import.meta.url));
   const webDist = resolve(__dirname, '../../web/dist');
