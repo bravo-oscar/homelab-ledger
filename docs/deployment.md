@@ -121,7 +121,7 @@ Install `pfSense-pkg-RESTful_API` on the firewall, issue an API key, then add to
 `/etc/homelab-ledger.env`:
 
 ```bash
-PFSENSE_API_URL=https://10.2.3.1
+PFSENSE_API_URL=https://10.2.3.1:10443
 PFSENSE_API_KEY=REDACTED
 # Header the key is sent in (RESTful API v2 default is X-API-Key).
 PFSENSE_API_KEY_HEADER=X-API-Key
