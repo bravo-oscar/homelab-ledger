@@ -27,6 +27,34 @@ function firstString(source: JsonObject, keys: string[]): string | null {
   return null;
 }
 
+// pfSense reports uptime as a human string ("188 Days 04 Hours 52 Minutes 09
+// Seconds"), but older/other endpoints may give raw seconds. Accept both.
+const UPTIME_UNIT_SECONDS: Array<[RegExp, number]> = [
+  [/(\d+)\s*days?/i, 86400],
+  [/(\d+)\s*hours?/i, 3600],
+  [/(\d+)\s*min(?:ute)?s?/i, 60],
+  [/(\d+)\s*sec(?:ond)?s?/i, 1]
+];
+
+export function parseUptimeSeconds(raw: unknown): number | null {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  // Bare numeric string (e.g. "1623847") is already seconds.
+  if (/^\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
+  let total = 0;
+  let matched = false;
+  for (const [pattern, factor] of UPTIME_UNIT_SECONDS) {
+    const match = trimmed.match(pattern);
+    if (match) {
+      total += Number(match[1]) * factor;
+      matched = true;
+    }
+  }
+  return matched ? total : null;
+}
+
 // Read-only GET against the pfSense RESTful API v2 package. The API key is sent
 // in the X-API-Key header by default (override with PFSENSE_API_KEY_HEADER).
 async function pfsenseFetch<T>(path: string): Promise<FetchResult<T>> {
@@ -81,8 +109,9 @@ export function normalizeSystem(system: JsonObject) {
     memUsage: firstNumber(system, ['mem_usage', 'memory_usage', 'mem']),
     swapUsage: firstNumber(system, ['swap_usage', 'swap']),
     diskUsage: firstNumber(system, ['disk_usage', 'disk']),
-    tempC: firstNumber(system, ['temp', 'temp_c', 'cpu_temp']),
-    uptimeSeconds: firstNumber(system, ['uptime_seconds', 'uptime']),
+    tempC: firstNumber(system, ['temp_c', 'temp', 'cpu_temp']),
+    uptimeSeconds: parseUptimeSeconds(system.uptime_seconds ?? system.uptime),
+    uptimeText: firstString(system, ['uptime']),
     loadAvg: Array.isArray(system.cpu_load_avg) ? (system.cpu_load_avg as unknown[]).map(Number).filter(Number.isFinite) : null,
     raw: system
   };

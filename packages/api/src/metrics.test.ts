@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeNodeSeries } from './proxmoxClient.js';
-import { normalizeGateway, normalizeInterface, normalizeSystem } from './pfsenseClient.js';
+import { normalizeGateway, normalizeInterface, normalizeSystem, parseUptimeSeconds } from './pfsenseClient.js';
 
 describe('normalizeNodeSeries', () => {
   it('splits RRD rows into parallel series and a memory fraction', () => {
@@ -40,6 +40,13 @@ describe('pfSense normalizers', () => {
     expect(system.loadAvg).toEqual([0.1, 0.2, 0.3]);
   });
 
+  it('parses the real pfSense human uptime string and keeps the raw text', () => {
+    const system = normalizeSystem({ temp_c: 57, uptime: '188 Days 04 Hours 52 Minutes 09 Seconds' });
+    expect(system.tempC).toBe(57);
+    expect(system.uptimeText).toBe('188 Days 04 Hours 52 Minutes 09 Seconds');
+    expect(system.uptimeSeconds).toBe(188 * 86400 + 4 * 3600 + 52 * 60 + 9);
+  });
+
   it('normalizes gateway health', () => {
     const gateway = normalizeGateway({ name: 'WAN_DHCP', status: 'online', delay: 12.5, loss: 0, monitorip: '8.8.8.8' });
     expect(gateway).toMatchObject({ name: 'WAN_DHCP', status: 'online', delayMs: 12.5, lossPercent: 0, monitor: '8.8.8.8' });
@@ -48,5 +55,17 @@ describe('pfSense normalizers', () => {
   it('normalizes interface counters with key fallbacks', () => {
     const iface = normalizeInterface({ descr: 'WAN', status: 'up', inbytes: 1234, outbytes: 5678 });
     expect(iface).toMatchObject({ name: 'WAN', status: 'up', inBytes: 1234, outBytes: 5678 });
+  });
+});
+
+describe('parseUptimeSeconds', () => {
+  it('handles human strings, bare seconds, numbers, and junk', () => {
+    expect(parseUptimeSeconds('2 Days 03 Hours')).toBe(2 * 86400 + 3 * 3600);
+    expect(parseUptimeSeconds('45 Minutes 30 Seconds')).toBe(45 * 60 + 30);
+    expect(parseUptimeSeconds('1623847')).toBe(1623847);
+    expect(parseUptimeSeconds(99999)).toBe(99999);
+    expect(parseUptimeSeconds('')).toBeNull();
+    expect(parseUptimeSeconds('unknown')).toBeNull();
+    expect(parseUptimeSeconds(null)).toBeNull();
   });
 });
