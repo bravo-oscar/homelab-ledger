@@ -60,6 +60,11 @@ textarea { min-height: 78px; resize: vertical; }
 .importBox { min-height: 320px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .86rem; white-space: pre; overflow: auto; }
 .previewStats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
 .previewStats span { border: 1px solid rgba(255,255,255,.1); border-radius: 14px; background: rgba(3,8,20,.45); padding: 10px; color: #dbeafe; font-weight: 800; }
+.summaryCards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.summaryCards article { border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.45); padding: 12px; }
+.summaryCards span { color: #9fb4d8; display: block; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+.summaryCards strong { display: block; margin-top: 4px; font-size: 1.55rem; color: #e8ecf8; }
+.summaryCards p { margin: 5px 0 0; color: #b9c5dc; font-size: .86rem; }
 .warningBox { border: 1px solid rgba(255,206,100,.35); border-radius: 16px; background: rgba(255,206,100,.08); padding: 12px; margin-bottom: 12px; color: #ffdf91; }
 .warningBox p { margin: 6px 0 0; color: #ffdf91; }
 .previewList { display: grid; gap: 8px; max-height: 420px; overflow: auto; }
@@ -86,6 +91,7 @@ textarea { min-height: 78px; resize: vertical; }
 .interfaceCard.hasErrors { border-color: rgba(255,206,100,.24); }
 .interfaceCard.hasErrors[open] { border-color: rgba(255,206,100,.42); }
 .detailHint { color: #8dc8ff; font-size: .78rem; font-weight: 800; text-transform: uppercase; }
+.detailHint.errorDelta { color: #ffce64; }
 .interfaceDetails { margin-top: 14px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .interfaceDetails div { border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(3,8,20,.42); padding: 10px; min-width: 0; }
 .interfaceDetails span { display: block; color: #9fb4d8; font-size: .76rem; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
@@ -121,7 +127,7 @@ dl { margin: 14px 0 0; display: grid; gap: 10px; }
 dt { color: #9fb4d8; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; }
 dd { margin: 3px 0 0; color: #e8ecf8; }
 .error { padding: 14px 16px; border-color: rgba(255,104,104,0.4); color: #ffaaaa; margin-bottom: 18px; }
-@media (max-width: 850px) { .hero { align-items: flex-start; flex-direction: column; } .cards, .serviceGrid, .gridTwo, .row, .toolbar { grid-template-columns: 1fr; } }
+@media (max-width: 850px) { .hero { align-items: flex-start; flex-direction: column; } .cards, .serviceGrid, .gridTwo, .row, .toolbar, .summaryCards { grid-template-columns: 1fr; } }
 .blastList { display: grid; gap: 10px; }
 .blastItem { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; align-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.45); color: #e8ecf8; box-shadow: none; padding: 12px; }
 .blastItem p { grid-column: 1 / -1; margin: 0; color: #9fb4d8; font-weight: 500; }

@@ -25,6 +25,12 @@ function formatCount(value: number | null) {
   return value === null ? '-' : value.toLocaleString();
 }
 
+function formatDelta(value: number | null | undefined) {
+  if (value === null || value === undefined) return 'baseline pending';
+  if (value === 0) return 'no increase';
+  return `+${value.toLocaleString()} since last refresh`;
+}
+
 function formatUptime(seconds: number | null) {
   if (!seconds || seconds <= 0) return '-';
   const days = Math.floor(seconds / 86400);
@@ -41,20 +47,24 @@ function Gauge({ label, fraction, display }: { label: string; fraction: number |
 }
 
 function PfsenseInterfaceCard({ iface }: { iface: PfsenseDashboard['interfaces'][number] }) {
-  const totalErrors = (iface.inErrors ?? 0) + (iface.outErrors ?? 0) + (iface.collisions ?? 0);
+  const totalErrors = iface.totalErrors ?? ((iface.inErrors ?? 0) + (iface.outErrors ?? 0) + (iface.collisions ?? 0));
   const hasErrors = totalErrors > 0;
+  const hasNewErrors = (iface.errorDelta ?? 0) > 0;
   return <details className={`checkCard interfaceCard ${hasErrors ? 'hasErrors' : ''}`}>
     <summary>
       <div>
         <div className="cardTitle"><strong>{iface.name}</strong><span className={statusClass(iface.status === 'up' ? 'healthy' : iface.status === 'down' ? 'down' : 'degraded')}>{iface.status}</span></div>
-        <span>in {formatBytes(iface.inBytes)} · out {formatBytes(iface.outBytes)}{hasErrors ? ` · errors ${totalErrors.toLocaleString()}` : ''}</span>
+        <span>in {formatBytes(iface.inBytes)} · out {formatBytes(iface.outBytes)}{hasErrors ? ` · errors ${totalErrors.toLocaleString()}` : ''}{hasNewErrors ? ` · ${formatDelta(iface.errorDelta)}` : ''}</span>
       </div>
-      <span className="detailHint">details</span>
+      <span className={hasNewErrors ? 'detailHint errorDelta' : 'detailHint'}>{hasNewErrors ? 'new errors' : 'details'}</span>
     </summary>
     <div className="interfaceDetails">
       <div><span>Inbound errors</span><strong>{formatCount(iface.inErrors)}</strong></div>
       <div><span>Outbound errors</span><strong>{formatCount(iface.outErrors)}</strong></div>
       <div><span>Collisions</span><strong>{formatCount(iface.collisions)}</strong></div>
+      <div><span>Error delta</span><strong>{formatDelta(iface.errorDelta)}</strong></div>
+      <div><span>Previous errors</span><strong>{formatCount(iface.previousTotalErrors ?? null)}</strong></div>
+      <div><span>Previous sample</span><strong>{iface.previousCapturedAt ?? '-'}</strong></div>
       <div><span>Inbound packets</span><strong>{formatCount(iface.inPackets)}</strong></div>
       <div><span>Outbound packets</span><strong>{formatCount(iface.outPackets)}</strong></div>
       <div><span>Media</span><strong>{iface.media ?? '-'}</strong></div>
@@ -65,7 +75,7 @@ function PfsenseInterfaceCard({ iface }: { iface: PfsenseDashboard['interfaces']
       <div><span>Gateway</span><strong>{iface.gateway ?? iface.gatewayv6 ?? '-'}</strong></div>
       <div><span>MAC</span><strong>{iface.macAddress ?? '-'}</strong></div>
     </div>
-    {hasErrors && <p className="checkMessage">These are cumulative interface counters from pfSense. If they keep climbing after refreshes, inspect cabling, VLAN tagging, duplex/speed, or noisy IoT clients.</p>}
+    {hasErrors && <p className="checkMessage">These are cumulative interface counters from pfSense. The delta tells you whether they increased since Ledger's previous sample. If they keep climbing, inspect cabling, VLAN tagging, duplex/speed, or noisy IoT clients.</p>}
   </details>;
 }
 

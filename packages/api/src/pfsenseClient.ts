@@ -3,6 +3,7 @@ import { URL } from 'node:url';
 
 type JsonObject = Record<string, unknown>;
 type FetchResult<T> = { ok: true; data: T } | { ok: false; error: string };
+type NormalizedInterface = ReturnType<typeof normalizeInterface>;
 
 function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, '');
@@ -199,6 +200,62 @@ export function normalizeInterface(iface: JsonObject) {
   };
 }
 
+function counterValue(value: number | null) {
+  return value ?? 0;
+}
+
+function safeDelta(current: number, previous: number | null | undefined) {
+  if (previous === null || previous === undefined) return null;
+  // Interface counters can reset after reboot/link/interface reset. Do not show
+  // a scary negative delta; treat it as a new baseline.
+  if (current < previous) return null;
+  return current - previous;
+}
+
+async function annotateInterfaceDeltas(interfaces: NormalizedInterface[]) {
+  if (interfaces.length === 0) return interfaces;
+
+  try {
+    const { db } = await import('./db.js');
+    const previousStmt = db.prepare(`
+      SELECT in_errors as inErrors, out_errors as outErrors, collisions, total_errors as totalErrors, captured_at as capturedAt
+      FROM pfsense_interface_samples
+      WHERE name = ?
+      ORDER BY id DESC
+      LIMIT 1
+    `);
+    const insertStmt = db.prepare(`
+      INSERT INTO pfsense_interface_samples (name, status, in_bytes, out_bytes, in_packets, out_packets, in_errors, out_errors, collisions, total_errors)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const annotated = interfaces.map(iface => {
+      const previous = previousStmt.get(iface.name) as { inErrors: number | null; outErrors: number | null; collisions: number | null; totalErrors: number | null; capturedAt: string } | undefined;
+      const totalErrors = counterValue(iface.inErrors) + counterValue(iface.outErrors) + counterValue(iface.collisions);
+      const errorDelta = safeDelta(totalErrors, previous?.totalErrors);
+      insertStmt.run(iface.name, iface.status, iface.inBytes, iface.outBytes, iface.inPackets, iface.outPackets, iface.inErrors, iface.outErrors, iface.collisions, totalErrors);
+      return {
+        ...iface,
+        totalErrors,
+        errorDelta,
+        previousTotalErrors: previous?.totalErrors ?? null,
+        previousCapturedAt: previous?.capturedAt ?? null
+      };
+    });
+    return annotated;
+  } catch {
+    // Metrics should remain visible even if history storage is unavailable
+    // during first boot, tests, or DB migrations.
+    return interfaces.map(iface => ({
+      ...iface,
+      totalErrors: counterValue(iface.inErrors) + counterValue(iface.outErrors) + counterValue(iface.collisions),
+      errorDelta: null,
+      previousTotalErrors: null,
+      previousCapturedAt: null
+    }));
+  }
+}
+
 // Read-only pfSense status snapshot: system resources, gateway health, and
 // per-interface counters from the pfREST package when available.
 export async function getPfsenseDashboard() {
@@ -230,11 +287,13 @@ export async function getPfsenseDashboard() {
     pfsenseFetchFirst<unknown>(interfacePaths)
   ]);
 
+  const normalizedInterfaces = resultAsArray<JsonObject>(interfaces).map(normalizeInterface);
+
   return {
     configured: true,
     system: system.ok ? normalizeSystem(system.data) : null,
     gateways: resultAsArray<JsonObject>(gateways).map(normalizeGateway),
-    interfaces: resultAsArray<JsonObject>(interfaces).map(normalizeInterface),
+    interfaces: await annotateInterfaceDeltas(normalizedInterfaces),
     errors: [errorMessage(system), errorMessage(gateways), errorMessage(interfaces)].filter(Boolean)
   };
 }

@@ -158,3 +158,18 @@ sudo HOMELAB_LEDGER_DB=/var/lib/homelab-ledger/homelab-ledger.sqlite ./scripts/b
 Backups default to `/var/backups/homelab-ledger/` and include SHA256 checksums.
 
 The UI also has an `Export JSON` link for a portable inventory/check/runbook export. The SQLite backup is the authoritative restore artifact.
+
+## Optional notification scaffold
+
+Homelab Ledger has a preview-only notification summary endpoint at `/api/notifications/preview`.
+It reports notification-worthy events such as down services, open incidents, stale recovery points,
+and failed backup artifacts. Delivery is intentionally not enabled yet.
+
+```bash
+NOTIFICATIONS_ENABLED=false
+NOTIFICATION_PROVIDER=webhook
+NOTIFICATION_WEBHOOK_URL=
+NOTIFICATIONS_DRY_RUN=true
+```
+
+Future delivery connectors should stay opt-in and dry-run first.

@@ -172,6 +172,28 @@ const migrations: Migration[] = [
       CREATE INDEX IF NOT EXISTS audit_log_entity ON audit_log(entity_type, entity_id);
       CREATE INDEX IF NOT EXISTS audit_log_actor ON audit_log(actor, occurred_at);
     `
+  },
+  {
+    version: 3,
+    name: 'add_pfsense_interface_samples',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pfsense_interface_samples (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        in_bytes INTEGER,
+        out_bytes INTEGER,
+        in_packets INTEGER,
+        out_packets INTEGER,
+        in_errors INTEGER,
+        out_errors INTEGER,
+        collisions INTEGER,
+        total_errors INTEGER NOT NULL DEFAULT 0,
+        captured_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS pfsense_interface_samples_name_time ON pfsense_interface_samples(name, captured_at);
+    `
   }
 ];
 
