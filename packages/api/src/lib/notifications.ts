@@ -34,5 +34,14 @@ export function buildNotificationPreview() {
   if (failedBackups > 0) events.push({ severity: 'critical', title: `${failedBackups} failed backup artifact(s)`, detail: 'Backup artifacts are marked failed.', source: 'backups' });
   if (events.length === 0) events.push({ severity: 'info', title: 'No notification-worthy events', detail: 'No open incidents, down services, stale recovery points, or failed backup artifacts.', source: 'system' });
 
-  return { config: notificationConfig(), events };
+  return {
+    generatedAt: new Date().toISOString(),
+    config: notificationConfig(),
+    counts: {
+      critical: events.filter(event => event.severity === 'critical').length,
+      warning: events.filter(event => event.severity === 'warning').length,
+      info: events.filter(event => event.severity === 'info').length
+    },
+    events
+  };
 }

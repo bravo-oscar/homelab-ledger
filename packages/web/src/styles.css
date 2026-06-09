@@ -65,6 +65,12 @@ textarea { min-height: 78px; resize: vertical; }
 .summaryCards span { color: #9fb4d8; display: block; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
 .summaryCards strong { display: block; margin-top: 4px; font-size: 1.55rem; color: #e8ecf8; }
 .summaryCards p { margin: 5px 0 0; color: #b9c5dc; font-size: .86rem; }
+.gapAction { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 8px; margin-top: 8px; }
+.gapAction p { margin: 0; }
+.nestedEvent { border-top: 1px solid rgba(255,255,255,.08); padding: 10px 0 0; margin-top: 10px; }
+.nestedEvent strong { display: block; color: #e8ecf8; }
+.nestedEvent span { color: #9fb4d8; font-size: .82rem; text-transform: uppercase; letter-spacing: .06em; }
+.nestedEvent p { margin: 4px 0 0; color: #c8d4ea; }
 .warningBox { border: 1px solid rgba(255,206,100,.35); border-radius: 16px; background: rgba(255,206,100,.08); padding: 12px; margin-bottom: 12px; color: #ffdf91; }
 .warningBox p { margin: 6px 0 0; color: #ffdf91; }
 .previewList { display: grid; gap: 8px; max-height: 420px; overflow: auto; }

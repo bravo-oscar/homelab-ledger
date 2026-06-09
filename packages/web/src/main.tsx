@@ -135,6 +135,22 @@ function App() {
     finally { setBusy(null); }
   }
 
+  function draftRecoveryPoint(service: Service) {
+    const today = new Date().toISOString().slice(0, 10);
+    setRecoveryForm({
+      service_id: String(service.id),
+      label: `${service.name} recovery proof`,
+      kind: service.backup_method || service.backup_policy || 'backup/snapshot',
+      status: 'unknown',
+      artifact_ref: '',
+      verified_at: today,
+      review_after_days: service.criticality === 'critical' ? '30' : service.criticality === 'high' ? '45' : '90',
+      notes: service.rollback_plan || 'Document restore steps, verification target, and rollback caveats.'
+    });
+    setActiveView('recovery');
+    setAdminControls(true);
+  }
+
   // Poll live metrics only while the Metrics view is open, so we don't hammer
   // the connectors from other screens. Re-runs on timeframe or toggle changes.
   useEffect(() => {
@@ -591,7 +607,7 @@ function App() {
 
     {activeView === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={selectedServiceId} histories={histories} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void deleteService(serviceId)} onClearFilters={() => { setSearch(''); setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }} onAddService={() => openAdminForNew('service')} />}
 
-    {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
+    {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onDraftRecoveryPoint={draftRecoveryPoint} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
 
     {activeView === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} selectedServiceId={selectedServiceId} dependencyForm={dependencyForm} busy={busy} starterPackResult={starterPackResult} onDependencyFormChange={setDependencyForm} onSaveDependency={saveDependency} onShowService={showService} onDeleteDependency={(dependencyId) => void deleteDependency(dependencyId)} onPreviewStarterPack={() => void previewDependencyStarterPack()} onApplyStarterPack={() => void applyDependencyStarterPack()} />}
 
