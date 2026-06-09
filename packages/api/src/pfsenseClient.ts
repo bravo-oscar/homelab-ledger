@@ -8,6 +8,22 @@ function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, '');
 }
 
+export function buildPfsenseUrl(baseUrl: string, path: string) {
+  const trimmedBase = trimTrailingSlash(baseUrl);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+
+  // Let operators set either https://firewall:port, https://firewall:port/api/v2,
+  // or https://firewall:port/api/v1. Without this, a base URL that already
+  // includes an API prefix becomes /api/v2/api/v2/... and pfSense returns the
+  // GUI's HTML 404 page. If fallbacks cross versions, replace the API prefix.
+  const apiPrefix = trimmedBase.match(/\/api\/v\d+$/)?.[0];
+  if (apiPrefix && normalizedPath.startsWith('/api/v')) {
+    return new URL(`${trimmedBase.slice(0, -apiPrefix.length)}${normalizedPath}`);
+  }
+
+  return new URL(`${trimmedBase}${normalizedPath}`);
+}
+
 function firstNumber(source: JsonObject, keys: string[]): number | null {
   for (const key of keys) {
     const raw = source[key];
@@ -55,7 +71,7 @@ export function parseUptimeSeconds(raw: unknown): number | null {
   return matched ? total : null;
 }
 
-// Read-only GET against the pfSense RESTful API v2 package. The API key is sent
+// Read-only GET against the pfREST REST API package. The API key is sent
 // in the X-API-Key header by default (override with PFSENSE_API_KEY_HEADER).
 async function pfsenseFetch<T>(path: string): Promise<FetchResult<T>> {
   const baseUrl = process.env.PFSENSE_API_URL;
@@ -63,7 +79,7 @@ async function pfsenseFetch<T>(path: string): Promise<FetchResult<T>> {
   if (!baseUrl || !apiKey) return { ok: false, error: 'pfSense connector is not configured' };
   const headerName = process.env.PFSENSE_API_KEY_HEADER || 'X-API-Key';
   const allowSelfSigned = process.env.PFSENSE_ALLOW_SELF_SIGNED !== 'false';
-  const url = new URL(`${trimTrailingSlash(baseUrl)}${path}`);
+  const url = buildPfsenseUrl(baseUrl, path);
 
   return new Promise((resolve) => {
     const req = request(url, {
@@ -77,25 +93,56 @@ async function pfsenseFetch<T>(path: string): Promise<FetchResult<T>> {
       res.on('data', chunk => { body += chunk; });
       res.on('end', () => {
         if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
-          resolve({ ok: false, error: `HTTP ${res.statusCode ?? 'unknown'} ${body.slice(0, 200)}` });
+          resolve({ ok: false, error: `${path}: HTTP ${res.statusCode ?? 'unknown'} ${body.slice(0, 160)}` });
           return;
         }
         try {
           const parsed = JSON.parse(body) as { data?: T };
           resolve({ ok: true, data: (parsed.data ?? parsed) as T });
         } catch (error) {
-          resolve({ ok: false, error: error instanceof Error ? error.message : 'Invalid JSON response' });
+          resolve({ ok: false, error: `${path}: ${error instanceof Error ? error.message : 'Invalid JSON response'}` });
         }
       });
     });
     req.on('timeout', () => req.destroy(new Error('request timed out')));
-    req.on('error', error => resolve({ ok: false, error: error.message }));
+    req.on('error', error => resolve({ ok: false, error: `${path}: ${error.message}` }));
     req.end();
   });
 }
 
-function asArray<T = JsonObject>(result: FetchResult<T[]>): T[] {
-  return result.ok && Array.isArray(result.data) ? result.data : [];
+function envPathList(name: string, defaults: string[]) {
+  return (process.env[name]?.split(',').map(path => path.trim()).filter(Boolean) ?? defaults);
+}
+
+async function pfsenseFetchFirst<T>(paths: string[]): Promise<FetchResult<T>> {
+  const errors: string[] = [];
+  for (const path of paths) {
+    const result = await pfsenseFetch<T>(path);
+    if (result.ok) return result;
+    errors.push(result.error);
+  }
+  return { ok: false, error: errors.join(' · ') };
+}
+
+export function resultAsArray<T = JsonObject>(result: FetchResult<unknown>): T[] {
+  if (!result.ok) return [];
+  const data = result.data;
+  if (Array.isArray(data)) return data as T[];
+  if (data && typeof data === 'object') {
+    const object = data as JsonObject;
+    for (const key of ['items', 'rows', 'results']) {
+      if (Array.isArray(object[key])) return object[key] as T[];
+    }
+
+    // Some pfSense API variants return plural resources as an object keyed by
+    // interface/gateway ID instead of an array. Preserve the key as `id`/`name`
+    // when the payload does not already include one.
+    const values = Object.entries(object).filter(([, value]) => value && typeof value === 'object' && !Array.isArray(value));
+    if (values.length > 0) {
+      return values.map(([key, value]) => ({ id: key, name: key, ...(value as JsonObject) })) as T[];
+    }
+  }
+  return [];
 }
 
 function errorMessage(result: FetchResult<unknown>) {
@@ -119,9 +166,9 @@ export function normalizeSystem(system: JsonObject) {
 
 export function normalizeGateway(gateway: JsonObject) {
   return {
-    name: firstString(gateway, ['name', 'gateway', 'descr']) ?? 'gateway',
+    name: firstString(gateway, ['name', 'gateway', 'descr', 'id', 'interface']) ?? 'gateway',
     status: firstString(gateway, ['status', 'state']) ?? 'unknown',
-    monitor: firstString(gateway, ['monitorip', 'monitor', 'gateway']),
+    monitor: firstString(gateway, ['monitorip', 'monitor', 'gateway', 'ip']),
     delayMs: firstNumber(gateway, ['delay']),
     stddevMs: firstNumber(gateway, ['stddev']),
     lossPercent: firstNumber(gateway, ['loss']),
@@ -131,8 +178,8 @@ export function normalizeGateway(gateway: JsonObject) {
 
 export function normalizeInterface(iface: JsonObject) {
   return {
-    name: firstString(iface, ['descr', 'name', 'hwif', 'if']) ?? 'interface',
-    status: firstString(iface, ['status', 'state']) ?? 'unknown',
+    name: firstString(iface, ['descr', 'name', 'id', 'hwif', 'if']) ?? 'interface',
+    status: firstString(iface, ['status', 'state', 'enable']) ?? 'unknown',
     inBytes: firstNumber(iface, ['inbytes', 'bytes_in', 'inbytespass']),
     outBytes: firstNumber(iface, ['outbytes', 'bytes_out', 'outbytespass']),
     inErrors: firstNumber(iface, ['inerrs', 'errors_in']),
@@ -142,22 +189,41 @@ export function normalizeInterface(iface: JsonObject) {
 }
 
 // Read-only pfSense status snapshot: system resources, gateway health, and
-// per-interface counters from the RESTful API package.
+// per-interface counters from the pfREST package when available.
 export async function getPfsenseDashboard() {
   const configured = Boolean(process.env.PFSENSE_API_URL && process.env.PFSENSE_API_KEY);
   if (!configured) return { configured: false, system: null, gateways: [], interfaces: [], errors: ['pfSense connector is not configured'] };
 
+  const gatewayPaths = envPathList('PFSENSE_GATEWAYS_PATHS', [
+    '/api/v2/status/gateways',
+    '/api/v2/status/gateway',
+    '/api/v2/routing/gateways',
+    '/api/v1/status/gateway',
+    '/api/v1/routing/gateway'
+  ]);
+  const interfacePaths = envPathList('PFSENSE_INTERFACES_PATHS', [
+    '/api/v2/status/interfaces',
+    '/api/v2/status/interface',
+    '/api/v2/interfaces',
+    '/api/v1/status/interface',
+    '/api/v1/interface'
+  ]);
+  const systemPaths = envPathList('PFSENSE_SYSTEM_PATHS', [
+    '/api/v2/status/system',
+    '/api/v1/status/system'
+  ]);
+
   const [system, gateways, interfaces] = await Promise.all([
-    pfsenseFetch<JsonObject>('/api/v2/status/system'),
-    pfsenseFetch<JsonObject[]>('/api/v2/status/gateways'),
-    pfsenseFetch<JsonObject[]>('/api/v2/status/interfaces')
+    pfsenseFetchFirst<JsonObject>(systemPaths),
+    pfsenseFetchFirst<unknown>(gatewayPaths),
+    pfsenseFetchFirst<unknown>(interfacePaths)
   ]);
 
   return {
     configured: true,
     system: system.ok ? normalizeSystem(system.data) : null,
-    gateways: asArray(gateways).map(normalizeGateway),
-    interfaces: asArray(interfaces).map(normalizeInterface),
+    gateways: resultAsArray<JsonObject>(gateways).map(normalizeGateway),
+    interfaces: resultAsArray<JsonObject>(interfaces).map(normalizeInterface),
     errors: [errorMessage(system), errorMessage(gateways), errorMessage(interfaces)].filter(Boolean)
   };
 }

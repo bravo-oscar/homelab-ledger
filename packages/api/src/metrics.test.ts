@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeNodeSeries } from './proxmoxClient.js';
-import { normalizeGateway, normalizeInterface, normalizeSystem, parseUptimeSeconds } from './pfsenseClient.js';
+import { buildPfsenseUrl, normalizeGateway, normalizeInterface, normalizeSystem, parseUptimeSeconds, resultAsArray } from './pfsenseClient.js';
 
 describe('normalizeNodeSeries', () => {
   it('splits RRD rows into parallel series and a memory fraction', () => {
@@ -32,6 +32,12 @@ describe('normalizeNodeSeries', () => {
 });
 
 describe('pfSense normalizers', () => {
+  it('builds pfSense URLs without duplicating API prefixes', () => {
+    expect(buildPfsenseUrl('https://pfsense.local:10443', '/api/v2/status/interfaces').toString()).toBe('https://pfsense.local:10443/api/v2/status/interfaces');
+    expect(buildPfsenseUrl('https://pfsense.local:10443/api/v2', '/api/v2/status/interfaces').toString()).toBe('https://pfsense.local:10443/api/v2/status/interfaces');
+    expect(buildPfsenseUrl('https://pfsense.local:10443/api/v2', '/api/v1/status/interface').toString()).toBe('https://pfsense.local:10443/api/v1/status/interface');
+  });
+
   it('reads system resource fields with fallbacks', () => {
     const system = normalizeSystem({ cpu_usage: 23, mem_usage: 41, uptime: 99999, cpu_load_avg: ['0.1', '0.2', '0.3'] });
     expect(system.cpuUsage).toBe(23);
@@ -55,6 +61,17 @@ describe('pfSense normalizers', () => {
   it('normalizes interface counters with key fallbacks', () => {
     const iface = normalizeInterface({ descr: 'WAN', status: 'up', inbytes: 1234, outbytes: 5678 });
     expect(iface).toMatchObject({ name: 'WAN', status: 'up', inBytes: 1234, outBytes: 5678 });
+  });
+
+  it('accepts object-keyed pfSense collections', () => {
+    const rows = resultAsArray({ ok: true, data: { wan: { descr: 'WAN', status: 'up' }, lan: { descr: 'LAN', status: 'up' } } });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ id: 'wan', name: 'wan', descr: 'WAN' });
+  });
+
+  it('accepts wrapped pfSense collections', () => {
+    const rows = resultAsArray({ ok: true, data: { items: [{ name: 'WAN_DHCP' }] } });
+    expect(rows).toEqual([{ name: 'WAN_DHCP' }]);
   });
 });
 

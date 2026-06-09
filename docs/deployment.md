@@ -121,16 +121,25 @@ Install `pfSense-pkg-RESTAPI` on the firewall, issue an API key, then add to
 `/etc/homelab-ledger.env`:
 
 ```bash
+# Either https://firewall:port or https://firewall:port/api/v2 works.
 PFSENSE_API_URL=https://10.2.3.1:10443
 PFSENSE_API_KEY=REDACTED
 # Header the key is sent in (pfREST default is X-API-Key).
 PFSENSE_API_KEY_HEADER=X-API-Key
 PFSENSE_ALLOW_SELF_SIGNED=true
 PFSENSE_API_TIMEOUT_MS=8000
+# Optional comma-separated endpoint overrides if your package exposes older/different paths.
+PFSENSE_SYSTEM_PATHS=
+PFSENSE_GATEWAYS_PATHS=
+PFSENSE_INTERFACES_PATHS=
 ```
 
 Then `sudo systemctl restart homelab-ledger`. Until configured, the pfSense
-panel shows a clean "not configured" state. The connector is read-only.
+panel shows a clean "not configured" state. The connector is read-only. By
+default it tries pfREST v2 status endpoints first, then legacy v1 status
+endpoints, then safe read-only config fallbacks for gateway/interface lists.
+Connector warnings include the exact path that failed so endpoint mismatches are
+diagnosable instead of mystery HTML 404s.
 
 ## Data
 
