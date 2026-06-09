@@ -1,18 +1,18 @@
-# Project: Homelab Ledger Operator Cockpit Sprint
-Goal: Keep extending Homelab Ledger toward an operator cockpit: guided safe fix flows, clearer risk grouping, and preview-first controls without infra mutation.
+# Project: Homelab Ledger Big Cockpit Sprint
+Goal: Use the reset window to make Homelab Ledger feel more like an operator command center: prioritized action plan, guided safe fix drafts, better risk/context signals, and full QA/push.
 
 ## Progress
-- [x] Step 1: Inspect current roadmap/code state -> Status: Done
-- [x] Step 2: Add guided backup/recovery actions -> Status: Done
-- [x] Step 3: Improve notification/risk grouping -> Status: Done
+- [x] Step 1: Inspect roadmap/current state -> Status: Done
+- [x] Step 2: Pick high-impact sprint slice -> Status: Done
+- [x] Step 3: Implement cockpit upgrades -> Status: Done
 - [x] Step 4: QA, commit, push -> Status: Done
 
 ## Delivered
-- Recovery gaps now expose a safe “Draft recovery point” action that pre-fills the recovery form without saving anything.
-- Recovery page now includes a manual runbook starter checklist.
-- Review Queue now has triage summary cards for total tickets, hottest lane, and editable/review mode.
-- Notification preview API now returns generatedAt and severity counts.
-- Notification preview UI now groups events by severity with expandable detail.
+- Added command-plan engine that ranks incidents, critical service failures, backup gaps, recovery gaps, route hygiene, and missing checks.
+- Added tests for command-plan ranking.
+- Added Dashboard Command Plan panel with top action hero and route-aware action cards.
+- Added Recovery restore-test candidates from synced backup artifacts, with safe draft restore-proof action.
+- Added artifact-based recovery draft flow that pre-fills the form but does not save or restore anything.
 
 ## QA
 - `npm test` passed.
@@ -22,6 +22,6 @@ Goal: Keep extending Homelab Ledger toward an operator cockpit: guided safe fix 
 ## State/Context
 - Repo: /home/claudio/.openclaw/workspace/projects/homelab-ledger
 - Branch: main
-- Safe-mode constraints honored: preview-first, no infra mutation, no notification sends.
-- Last Heartbeat Update: 2026-06-09 12:39 CDT
+- Safe-mode constraints honored: preview-first, no infra mutation, no notification sends, no destructive operations.
+- Last Heartbeat Update: 2026-06-09 14:53 CDT
 - Blockers: None.

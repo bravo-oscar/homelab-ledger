@@ -8,6 +8,7 @@ import { AdminQuickActions } from './components/AdminQuickActions.js';
 import { AppHeader } from './components/AppHeader.js';
 import { BulkImportView } from './components/BulkImportView.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
+import { DashboardCommandCenter } from './components/DashboardCommandCenter.js';
 import { DashboardNextActions, type DashboardNextAction } from './components/DashboardNextActions.js';
 import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
 import { DashboardRiskRadar } from './components/DashboardRiskRadar.js';
@@ -38,6 +39,7 @@ import { buildHostImpact } from './lib/hostImpact.js';
 import { buildLabQualityReport } from './lib/labQuality.js';
 import { buildOpsOverview } from './lib/opsOverview.js';
 import { buildCaddyPlan, buildDnsPlan, buildProxyPlanItems } from './lib/routePlanning.js';
+import { buildCommandPlan, type CommandPlanItem } from './lib/commandPlan.js';
 import { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyScan, emptyService, importHint } from './state/initialForms.js';
 import './styles.css';
 
@@ -146,6 +148,22 @@ function App() {
       verified_at: today,
       review_after_days: service.criticality === 'critical' ? '30' : service.criticality === 'high' ? '45' : '90',
       notes: service.rollback_plan || 'Document restore steps, verification target, and rollback caveats.'
+    });
+    setActiveView('recovery');
+    setAdminControls(true);
+  }
+
+  function draftArtifactRecovery(artifact: BackupArtifact) {
+    const today = new Date().toISOString().slice(0, 10);
+    setRecoveryForm({
+      service_id: artifact.service_id ? String(artifact.service_id) : '',
+      label: `${artifact.service_name ?? (artifact.workload_ref || 'Backup')} restore proof`,
+      kind: `${artifact.kind}-restore-test`,
+      status: 'unknown',
+      artifact_ref: artifact.external_id,
+      verified_at: today,
+      review_after_days: '90',
+      notes: `Candidate artifact from ${artifact.source_name ?? 'backup source'} (${artifact.workload_ref || 'unknown workload'}). Restore to a safe test ID/target, verify health, then mark available.`
     });
     setActiveView('recovery');
     setAdminControls(true);
@@ -549,6 +567,17 @@ function App() {
   const riskItems = buildRiskItems(services, blastRadius, recoveryPoints);
   const labQualityReport = buildLabQualityReport({ hosts, services, checks, dependencies, recoveryPoints, candidates });
   const opsOverview = buildOpsOverview({ hosts, services, incidents, checks, recoveryPoints, blastRadius, proxmox });
+  const commandPlan = buildCommandPlan({ services, incidents, checks, recoveryPoints, backupArtifacts, proxmox });
+
+  function openCommandPlanItem(item: CommandPlanItem) {
+    if (item.target === 'service' && item.serviceId) showService(item.serviceId);
+    else if (item.target === 'incidents') openIncidents('open');
+    else if (item.target === 'infrastructure') setActiveView('infrastructure');
+    else if (item.target === 'recovery') setActiveView('recovery');
+    else if (item.target === 'proxy') setActiveView('proxy');
+    else if (item.target === 'review') setActiveView('review');
+    else if (item.target === 'monitoring') setActiveView('monitoring');
+  }
 
   const nextActions = [
     incidents.filter(incident => incident.status === 'open').length > 0 ? { level: 'down', title: 'Review open incidents', detail: `${incidents.filter(incident => incident.status === 'open').length} ticket${incidents.filter(incident => incident.status === 'open').length === 1 ? '' : 's'} need a look before cleanup work.`, action: 'Open incidents', onClick: () => openIncidents('open') } : null,
@@ -567,6 +596,8 @@ function App() {
     <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />
 
     {activeView === 'dashboard' && <OpsOverviewDashboard overview={opsOverview} onOpenInfrastructure={() => setActiveView('infrastructure')} onOpenRecovery={() => setActiveView('recovery')} onOpenIncidents={() => openIncidents('open')} onOpenProxy={() => setActiveView('proxy')} onRefresh={() => void load()} />}
+
+    {activeView === 'dashboard' && <DashboardCommandCenter items={commandPlan} onOpenItem={openCommandPlanItem} />}
 
     {!adminControls && ['admin', 'import', 'discovery'].includes(activeView) && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}
 
@@ -607,7 +638,7 @@ function App() {
 
     {activeView === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={selectedServiceId} histories={histories} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void deleteService(serviceId)} onClearFilters={() => { setSearch(''); setSelectedHostId(null); setSelectedServiceId(null); setStatusFilter('all'); setCriticalityFilter('all'); }} onAddService={() => openAdminForNew('service')} />}
 
-    {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onDraftRecoveryPoint={draftRecoveryPoint} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
+    {activeView === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} recoveryForm={recoveryForm} busy={busy} onRecoveryFormChange={setRecoveryForm} onSaveRecoveryPoint={saveRecoveryPoint} onDraftRecoveryPoint={draftRecoveryPoint} onDraftArtifactRecovery={draftArtifactRecovery} onVerifyRecoveryPoint={(pointId) => void verifyRecoveryPoint(pointId)} onDeleteRecoveryPoint={(pointId) => void deleteRecoveryPoint(pointId)} />}
 
     {activeView === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} selectedServiceId={selectedServiceId} dependencyForm={dependencyForm} busy={busy} starterPackResult={starterPackResult} onDependencyFormChange={setDependencyForm} onSaveDependency={saveDependency} onShowService={showService} onDeleteDependency={(dependencyId) => void deleteDependency(dependencyId)} onPreviewStarterPack={() => void previewDependencyStarterPack()} onApplyStarterPack={() => void applyDependencyStarterPack()} />}
 

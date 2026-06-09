@@ -293,5 +293,15 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 .opsTileGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .opsTile { border: 1px solid rgba(255,255,255,.08); border-radius: 14px; background: rgba(15,23,42,.35); padding: 10px; display: grid; gap: 8px; }
 .opsTile p { margin: 0; color: #9fb4d8; font-size: .88rem; }
+.commandCenter { border-color: rgba(141,200,255,.22); }
+.commandHero { display: flex; justify-content: space-between; gap: 14px; align-items: center; border: 1px solid rgba(141,200,255,.18); border-radius: 18px; padding: 14px; background: linear-gradient(135deg, rgba(25,36,66,.72), rgba(3,8,20,.5)); margin-bottom: 12px; }
+.commandHero h3 { margin: 7px 0 4px; color: #f4f7ff; font-size: 1.35rem; }
+.commandHero p { margin: 0 0 7px; color: #b9c5dc; }
+.commandHero strong { color: #e8ecf8; }
+.commandList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.commandItem { text-align: left; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.38); padding: 12px; color: inherit; }
+.commandItem strong { display: block; color: #e8ecf8; margin-top: 5px; }
+.commandItem p { margin: 4px 0 0; color: #aebbd3; }
+.commandItem em { color: #8dc8ff; font-style: normal; font-weight: 800; font-size: .85rem; }
 @media (max-width: 1000px) { .opsHero { flex-direction: column; } .opsHeroActions { justify-content: flex-start; } .opsSectionGrid { grid-template-columns: 1fr; } }
-@media (max-width: 650px) { .opsTileGrid { grid-template-columns: 1fr; } }
+@media (max-width: 650px) { .opsTileGrid, .commandList { grid-template-columns: 1fr; } .commandHero { align-items: stretch; flex-direction: column; } }
