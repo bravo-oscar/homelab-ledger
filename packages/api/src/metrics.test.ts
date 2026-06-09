@@ -59,8 +59,8 @@ describe('pfSense normalizers', () => {
   });
 
   it('normalizes interface counters with key fallbacks', () => {
-    const iface = normalizeInterface({ descr: 'WAN', status: 'up', inbytes: 1234, outbytes: 5678 });
-    expect(iface).toMatchObject({ name: 'WAN', status: 'up', inBytes: 1234, outBytes: 5678 });
+    const iface = normalizeInterface({ descr: 'WAN', status: 'up', hwif: 'igb0', ipaddr: '10.2.3.1', media: '1000baseT', inbytes: 1234, outbytes: 5678, inpkts: 90, outpkts: 80, inerrs: 2, outerrs: 1, collisions: 3 });
+    expect(iface).toMatchObject({ name: 'WAN', status: 'up', hardware: 'igb0', ipv4: '10.2.3.1', media: '1000baseT', inBytes: 1234, outBytes: 5678, inPackets: 90, outPackets: 80, inErrors: 2, outErrors: 1, collisions: 3 });
   });
 
   it('accepts object-keyed pfSense collections', () => {

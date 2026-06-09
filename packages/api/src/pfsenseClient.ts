@@ -180,10 +180,21 @@ export function normalizeInterface(iface: JsonObject) {
   return {
     name: firstString(iface, ['descr', 'name', 'id', 'hwif', 'if']) ?? 'interface',
     status: firstString(iface, ['status', 'state', 'enable']) ?? 'unknown',
+    hardware: firstString(iface, ['hwif', 'if']),
+    macAddress: firstString(iface, ['macaddr', 'mac', 'spoofmac']),
+    mtu: firstNumber(iface, ['mtu']),
+    media: firstString(iface, ['media', 'mediaopt']),
+    ipv4: firstString(iface, ['ipaddr', 'ip_address', 'address']),
+    ipv6: firstString(iface, ['ipaddrv6', 'ipv6_address', 'addressv6']),
+    gateway: firstString(iface, ['gateway']),
+    gatewayv6: firstString(iface, ['gatewayv6']),
     inBytes: firstNumber(iface, ['inbytes', 'bytes_in', 'inbytespass']),
     outBytes: firstNumber(iface, ['outbytes', 'bytes_out', 'outbytespass']),
+    inPackets: firstNumber(iface, ['inpkts', 'packets_in', 'inpktspass']),
+    outPackets: firstNumber(iface, ['outpkts', 'packets_out', 'outpktspass']),
     inErrors: firstNumber(iface, ['inerrs', 'errors_in']),
     outErrors: firstNumber(iface, ['outerrs', 'errors_out']),
+    collisions: firstNumber(iface, ['collisions']),
     raw: iface
   };
 }

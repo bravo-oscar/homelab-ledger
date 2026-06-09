@@ -21,6 +21,10 @@ function formatRate(bytesPerSecond: number | null) {
   return `${formatBytes(bytesPerSecond)}/s`;
 }
 
+function formatCount(value: number | null) {
+  return value === null ? '-' : value.toLocaleString();
+}
+
 function formatUptime(seconds: number | null) {
   if (!seconds || seconds <= 0) return '-';
   const days = Math.floor(seconds / 86400);
@@ -34,6 +38,35 @@ function Gauge({ label, fraction, display }: { label: string; fraction: number |
   const pct = fraction === null ? 0 : Math.max(0, Math.min(1, fraction)) * 100;
   const tone = pct >= 90 ? 'down' : pct >= 75 ? 'degraded' : 'healthy';
   return <div className="gauge"><div className="gaugeHead"><span>{label}</span><strong>{display}</strong></div><div className="gaugeTrack"><div className={`gaugeFill ${tone}`} style={{ width: `${pct}%` }} /></div></div>;
+}
+
+function PfsenseInterfaceCard({ iface }: { iface: PfsenseDashboard['interfaces'][number] }) {
+  const totalErrors = (iface.inErrors ?? 0) + (iface.outErrors ?? 0) + (iface.collisions ?? 0);
+  const hasErrors = totalErrors > 0;
+  return <details className={`checkCard interfaceCard ${hasErrors ? 'hasErrors' : ''}`}>
+    <summary>
+      <div>
+        <div className="cardTitle"><strong>{iface.name}</strong><span className={statusClass(iface.status === 'up' ? 'healthy' : iface.status === 'down' ? 'down' : 'degraded')}>{iface.status}</span></div>
+        <span>in {formatBytes(iface.inBytes)} · out {formatBytes(iface.outBytes)}{hasErrors ? ` · errors ${totalErrors.toLocaleString()}` : ''}</span>
+      </div>
+      <span className="detailHint">details</span>
+    </summary>
+    <div className="interfaceDetails">
+      <div><span>Inbound errors</span><strong>{formatCount(iface.inErrors)}</strong></div>
+      <div><span>Outbound errors</span><strong>{formatCount(iface.outErrors)}</strong></div>
+      <div><span>Collisions</span><strong>{formatCount(iface.collisions)}</strong></div>
+      <div><span>Inbound packets</span><strong>{formatCount(iface.inPackets)}</strong></div>
+      <div><span>Outbound packets</span><strong>{formatCount(iface.outPackets)}</strong></div>
+      <div><span>Media</span><strong>{iface.media ?? '-'}</strong></div>
+      <div><span>Hardware</span><strong>{iface.hardware ?? '-'}</strong></div>
+      <div><span>MTU</span><strong>{formatCount(iface.mtu)}</strong></div>
+      <div><span>IPv4</span><strong>{iface.ipv4 ?? '-'}</strong></div>
+      <div><span>IPv6</span><strong>{iface.ipv6 ?? '-'}</strong></div>
+      <div><span>Gateway</span><strong>{iface.gateway ?? iface.gatewayv6 ?? '-'}</strong></div>
+      <div><span>MAC</span><strong>{iface.macAddress ?? '-'}</strong></div>
+    </div>
+    {hasErrors && <p className="checkMessage">These are cumulative interface counters from pfSense. If they keep climbing after refreshes, inspect cabling, VLAN tagging, duplex/speed, or noisy IoT clients.</p>}
+  </details>;
 }
 
 export function MetricsView({ metrics, pfsense, timeframe, autoRefresh, updatedAt, loading, onTimeframeChange, onToggleAutoRefresh, onRefresh }: MetricsViewProps) {
@@ -68,7 +101,7 @@ export function MetricsView({ metrics, pfsense, timeframe, autoRefresh, updatedA
         </> : <p className="muted">No system data returned.</p>}
         <div className="checkList">{pfsense.gateways.map(gateway => <article className="checkCard" key={gateway.name}><div><div className="cardTitle"><strong>{gateway.name}</strong><span className={statusClass(gateway.status === 'online' ? 'healthy' : gateway.status === 'down' ? 'down' : 'degraded')}>{gateway.status}</span></div><span>{gateway.monitor ? `monitor ${gateway.monitor} · ` : ''}delay {gateway.delayMs ?? '-'}ms · loss {gateway.lossPercent ?? '-'}%</span></div></article>)}{pfsense.gateways.length === 0 && <p className="muted">No gateways reported.</p>}</div>
       </section>
-      <section className="panel"><div className="panelHeader"><h2>pfSense Interfaces</h2><span>{pfsense.interfaces.length} total</span></div><div className="checkList">{pfsense.interfaces.map(iface => <article className="checkCard" key={iface.name}><div><div className="cardTitle"><strong>{iface.name}</strong><span className={statusClass(iface.status === 'up' ? 'healthy' : iface.status === 'down' ? 'down' : 'degraded')}>{iface.status}</span></div><span>in {formatBytes(iface.inBytes)} · out {formatBytes(iface.outBytes)}{(iface.inErrors || iface.outErrors) ? ` · errors ${(iface.inErrors ?? 0) + (iface.outErrors ?? 0)}` : ''}</span></div></article>)}{pfsense.interfaces.length === 0 && <p className="muted">No interfaces reported.</p>}</div></section>
+      <section className="panel"><div className="panelHeader"><h2>pfSense Interfaces</h2><span>{pfsense.interfaces.length} total</span></div><div className="checkList">{pfsense.interfaces.map(iface => <PfsenseInterfaceCard iface={iface} key={iface.name} />)}{pfsense.interfaces.length === 0 && <p className="muted">No interfaces reported.</p>}</div></section>
     </section> : <section className="panel"><div className="panelHeader"><h2>pfSense</h2><span>not configured</span></div><div className="emptyState"><strong>pfSense connector is waiting on the pfREST package.</strong><p>Install pfSense-pkg-RESTAPI, issue an API key, then set PFSENSE_API_URL and PFSENSE_API_KEY in the Ledger service environment and restart.</p></div></section>}
 
     {(metrics?.errors?.length || pfsense?.errors?.length) ? <section className="panel"><div className="panelHeader"><h2>Connector Warnings</h2></div><div className="warningBox">{[...(metrics?.errors ?? []), ...(pfsense?.errors ?? [])].map(error => <p key={error}>{error}</p>)}</div></section> : null}
