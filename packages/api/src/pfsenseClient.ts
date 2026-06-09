@@ -224,6 +224,13 @@ async function annotateInterfaceDeltas(interfaces: NormalizedInterface[]) {
       ORDER BY id DESC
       LIMIT 1
     `);
+    const historyStmt = db.prepare(`
+      SELECT total_errors as totalErrors, in_bytes as inBytes, out_bytes as outBytes, captured_at as capturedAt
+      FROM pfsense_interface_samples
+      WHERE name = ?
+      ORDER BY id DESC
+      LIMIT 24
+    `);
     const insertStmt = db.prepare(`
       INSERT INTO pfsense_interface_samples (name, status, in_bytes, out_bytes, in_packets, out_packets, in_errors, out_errors, collisions, total_errors)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -231,15 +238,18 @@ async function annotateInterfaceDeltas(interfaces: NormalizedInterface[]) {
 
     const annotated = interfaces.map(iface => {
       const previous = previousStmt.get(iface.name) as { inErrors: number | null; outErrors: number | null; collisions: number | null; totalErrors: number | null; capturedAt: string } | undefined;
+      const history = (historyStmt.all(iface.name) as Array<{ totalErrors: number | null; inBytes: number | null; outBytes: number | null; capturedAt: string }>).reverse();
       const totalErrors = counterValue(iface.inErrors) + counterValue(iface.outErrors) + counterValue(iface.collisions);
       const errorDelta = safeDelta(totalErrors, previous?.totalErrors);
       insertStmt.run(iface.name, iface.status, iface.inBytes, iface.outBytes, iface.inPackets, iface.outPackets, iface.inErrors, iface.outErrors, iface.collisions, totalErrors);
+      const currentHistory = [...history, { totalErrors, inBytes: iface.inBytes, outBytes: iface.outBytes, capturedAt: new Date().toISOString() }];
       return {
         ...iface,
         totalErrors,
         errorDelta,
         previousTotalErrors: previous?.totalErrors ?? null,
-        previousCapturedAt: previous?.capturedAt ?? null
+        previousCapturedAt: previous?.capturedAt ?? null,
+        history: currentHistory
       };
     });
     return annotated;
@@ -251,7 +261,8 @@ async function annotateInterfaceDeltas(interfaces: NormalizedInterface[]) {
       totalErrors: counterValue(iface.inErrors) + counterValue(iface.outErrors) + counterValue(iface.collisions),
       errorDelta: null,
       previousTotalErrors: null,
-      previousCapturedAt: null
+      previousCapturedAt: null,
+      history: [{ totalErrors: counterValue(iface.inErrors) + counterValue(iface.outErrors) + counterValue(iface.collisions), inBytes: iface.inBytes, outBytes: iface.outBytes, capturedAt: new Date().toISOString() }]
     }));
   }
 }

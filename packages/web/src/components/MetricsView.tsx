@@ -50,6 +50,9 @@ function PfsenseInterfaceCard({ iface }: { iface: PfsenseDashboard['interfaces']
   const totalErrors = iface.totalErrors ?? ((iface.inErrors ?? 0) + (iface.outErrors ?? 0) + (iface.collisions ?? 0));
   const hasErrors = totalErrors > 0;
   const hasNewErrors = (iface.errorDelta ?? 0) > 0;
+  const errorSeries = (iface.history ?? []).map(sample => sample.totalErrors);
+  const inSeries = (iface.history ?? []).map(sample => sample.inBytes);
+  const outSeries = (iface.history ?? []).map(sample => sample.outBytes);
   return <details className={`checkCard interfaceCard ${hasErrors ? 'hasErrors' : ''}`}>
     <summary>
       <div>
@@ -74,6 +77,11 @@ function PfsenseInterfaceCard({ iface }: { iface: PfsenseDashboard['interfaces']
       <div><span>IPv6</span><strong>{iface.ipv6 ?? '-'}</strong></div>
       <div><span>Gateway</span><strong>{iface.gateway ?? iface.gatewayv6 ?? '-'}</strong></div>
       <div><span>MAC</span><strong>{iface.macAddress ?? '-'}</strong></div>
+    </div>
+    <div className="interfaceTrendGrid">
+      <div><span className="muted">Error counter trend</span><Sparkline values={errorSeries} color={hasNewErrors ? '#ff6b6b' : '#ffce64'} height={28} /></div>
+      <div><span className="muted">Inbound bytes trend</span><Sparkline values={inSeries} color="#8dc8ff" height={28} /></div>
+      <div><span className="muted">Outbound bytes trend</span><Sparkline values={outSeries} color="#79ffa8" height={28} /></div>
     </div>
     {hasErrors && <p className="checkMessage">These are cumulative interface counters from pfSense. The delta tells you whether they increased since Ledger's previous sample. If they keep climbing, inspect cabling, VLAN tagging, duplex/speed, or noisy IoT clients.</p>}
   </details>;

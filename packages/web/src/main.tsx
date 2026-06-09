@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, NotificationPreview, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
@@ -57,6 +57,7 @@ function App() {
   const [backupArtifacts, setBackupArtifacts] = useState<BackupArtifact[]>([]);
   const [blastRadius, setBlastRadius] = useState<BlastRadius[]>([]);
   const [proxmox, setProxmox] = useState<ProxmoxDashboard | null>(null);
+  const [notificationPreview, setNotificationPreview] = useState<NotificationPreview | null>(null);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
@@ -108,10 +109,10 @@ function App() {
   async function load() {
     setError(null);
     try {
-      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, backupArtifactData, blastData, proxmoxData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BackupArtifact[]>('/api/backup-artifacts'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard')
+      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, backupArtifactData, blastData, proxmoxData, notificationData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BackupArtifact[]>('/api/backup-artifacts'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard'), jsonFetch<NotificationPreview>('/api/notifications/preview')
       ]);
-      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBackupArtifacts(backupArtifactData); setBlastRadius(blastData); setProxmox(proxmoxData);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBackupArtifacts(backupArtifactData); setBlastRadius(blastData); setProxmox(proxmoxData); setNotificationPreview(notificationData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
 
@@ -125,6 +126,13 @@ function App() {
       setProxmoxMetrics(metricsData); setPfsense(pfsenseData); setMetricsUpdatedAt(Date.now());
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load metrics'); }
     finally { setMetricsLoading(false); }
+  }
+
+  async function loadNotificationPreview() {
+    setBusy('notifications-preview'); setError(null);
+    try { setNotificationPreview(await jsonFetch<NotificationPreview>('/api/notifications/preview')); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to load notification preview'); }
+    finally { setBusy(null); }
   }
 
   // Poll live metrics only while the Metrics view is open, so we don't hammer
@@ -569,7 +577,7 @@ function App() {
 
     {activeView === 'proxy' && <ProxyDnsView proxyDomain={proxyDomain} caddyTargetIp={caddyTargetIp} proxyOnlyNeedsWork={proxyOnlyNeedsWork} busy={busy} copyStatus={copyStatus} caddyPlan={caddyPlan} dnsPlan={dnsPlan} dnsResults={dnsResults} proxyPlanItems={proxyPlanItems} plainHttpCount={services.filter(service => service.url?.startsWith('http://')).length} adminControls={adminControls} onProxyDomainChange={setProxyDomain} onCaddyTargetIpChange={(value) => { setCaddyTargetIp(value); setDnsResults([]); }} onProxyOnlyNeedsWorkChange={setProxyOnlyNeedsWork} onCopyCaddyfile={() => void copyText('Caddyfile', caddyPlan)} onCopyDnsPlan={() => void copyText('DNS plan', dnsPlan)} onVerifyDns={() => void verifyDnsPlan()} onShowService={showService} onEditService={editService} />}
 
-    {activeView === 'monitoring' && <MonitoringView adminControls={adminControls} services={services} checks={checks} checkForm={checkForm} editingCheckId={editingCheckId} busy={busy} onCheckFormChange={setCheckForm} onSaveCheck={saveCheck} onCancelCheckEdit={cancelCheckEdit} onSyncChecks={syncChecks} onEditCheck={editCheck} onToggleCheck={(checkId) => void toggleCheck(checkId)} onDeleteCheck={(checkId) => void deleteCheck(checkId)} />}
+    {activeView === 'monitoring' && <MonitoringView adminControls={adminControls} services={services} checks={checks} checkForm={checkForm} editingCheckId={editingCheckId} busy={busy} notificationPreview={notificationPreview} onCheckFormChange={setCheckForm} onSaveCheck={saveCheck} onCancelCheckEdit={cancelCheckEdit} onSyncChecks={syncChecks} onEditCheck={editCheck} onToggleCheck={(checkId) => void toggleCheck(checkId)} onDeleteCheck={(checkId) => void deleteCheck(checkId)} onRefreshNotifications={() => void loadNotificationPreview()} />}
 
 
     {activeView === 'discovery' && adminControls && <DiscoveryView candidates={candidates} hosts={hosts} scanForm={scanForm} candidateForm={candidateForm} busy={busy} scanElapsed={scanElapsed} scanResult={scanResult} onScanFormChange={setScanForm} onCandidateFormChange={setCandidateForm} onRunScan={runDiscoveryScan} onSaveCandidate={saveCandidate} onShowHost={showHost} onAddServiceForHost={addServiceForHost} onImportCandidate={(candidate) => void importCandidate(candidate)} onIgnoreCandidate={(candidateId) => void ignoreCandidate(candidateId)} />}
