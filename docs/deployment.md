@@ -116,14 +116,14 @@ The live **Metrics** view reuses these same `PVE_API_*` tokens to pull per-node 
 ## Optional pfSense connector
 
 The Metrics view can also show pfSense system, gateway, and interface stats via
-the read-only [RESTful API v2 package](https://github.com/jaredhendrickson13/pfsense-api).
-Install `pfSense-pkg-RESTful_API` on the firewall, issue an API key, then add to
+the read-only [pfREST REST API package](https://github.com/pfrest/pfSense-pkg-RESTAPI).
+Install `pfSense-pkg-RESTAPI` on the firewall, issue an API key, then add to
 `/etc/homelab-ledger.env`:
 
 ```bash
 PFSENSE_API_URL=https://10.2.3.1:10443
 PFSENSE_API_KEY=REDACTED
-# Header the key is sent in (RESTful API v2 default is X-API-Key).
+# Header the key is sent in (pfREST default is X-API-Key).
 PFSENSE_API_KEY_HEADER=X-API-Key
 PFSENSE_ALLOW_SELF_SIGNED=true
 PFSENSE_API_TIMEOUT_MS=8000

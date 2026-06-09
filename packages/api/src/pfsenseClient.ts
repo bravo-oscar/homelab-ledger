@@ -120,8 +120,8 @@ export async function getPfsenseDashboard() {
 
   const [system, gateways, interfaces] = await Promise.all([
     pfsenseFetch<JsonObject>('/api/v2/status/system'),
-    pfsenseFetch<JsonObject[]>('/api/v2/status/gateway'),
-    pfsenseFetch<JsonObject[]>('/api/v2/status/interface')
+    pfsenseFetch<JsonObject[]>('/api/v2/status/gateways'),
+    pfsenseFetch<JsonObject[]>('/api/v2/status/interfaces')
   ]);
 
   return {
