@@ -5,9 +5,9 @@ import { syncUrlChecks } from './checkRunner.js';
 const proxyBaseDomain = process.env.PROXY_BASE_DOMAIN ?? DEFAULT_PROXY_BASE_DOMAIN;
 
 export const importTemplate = `record_type,device_name,device_hostname,device_ip_address,device_kind,device_environment,device_criticality,parent_device_name,device_notes,service_name,service_device_name,service_kind,service_url,service_port,service_criticality,desired_hostname,exposure,proxy_mode,tls_mode,target_scheme,target_host,target_port,backup_policy,backup_method,snapshot_policy,rollback_plan,runbook,service_notes
-device,pve1,pve1.${proxyBaseDomain},10.2.3.5,proxmox,homelab,critical,,Main Proxmox node,,,,,,,,,,,,
-device,core-switch,,10.2.3.202,switch,homelab,critical,,Core L3 switch,,,,,,,,,,,,
-service,,,,,,,,,Proxmox Web UI,pve1,web,https://10.2.3.5:8006,8006,critical,proxmox-web-ui.${proxyBaseDomain},lan,caddy,upstream_self_signed,https,10.2.3.5,8006,Proxmox backups configured,Proxmox snapshot,Snapshot before updates,Rollback using latest known-good snapshot,Check pveproxy and cluster status,Management UI
+device,pve1,pve1.${proxyBaseDomain},192.0.2.10,proxmox,homelab,critical,,Main Proxmox node,,,,,,,,,,,,
+device,core-switch,,192.0.2.20,switch,homelab,critical,,Core L3 switch,,,,,,,,,,,,
+service,,,,,,,,,Proxmox Web UI,pve1,web,https://192.0.2.10:8006,8006,critical,proxmox-web-ui.${proxyBaseDomain},lan,caddy,upstream_self_signed,https,192.0.2.10,8006,Proxmox backups configured,Proxmox snapshot,Snapshot before updates,Rollback using latest known-good snapshot,Check pveproxy and cluster status,Management UI
 `;
 
 type Row = Record<string, string>;
