@@ -23,14 +23,15 @@ Homelab Ledger starts private, but should stay packageable enough to become publ
 - [x] Verify Docker image build locally or in CI (CI `docker` job builds the image and smoke-tests `/health`).
 - [x] Add versioned releases and changelog (`CHANGELOG.md`, tags from v0.1.0).
 - [x] Add a security disclosure/contact process (SECURITY.md reporting section).
-- [ ] Review repo with secret scanning before flipping visibility.
+- [x] Review repo with secret scanning before flipping visibility.
   - 2026-06-09 pattern scan of full history: no credentials, keys, tokens, or
     webhooks found.
   - 2026-06-09: `10.2.3.x` was the real lab subnet; the working tree is now
     scrubbed to `192.168.1.x` placeholders. Git history still contains the old
     addresses — accepted as low risk (private IP space, per Bo), so no history
-    rewrite. Remaining action before going public: run a proper `gitleaks`
-    pass, then check this off.
+    rewrite.
+  - 2026-06-09: `gitleaks git` over the full history (130 commits): no leaks
+    found. Re-run before actually flipping visibility if more commits land.
 
 ## Feedback-friendly packaging target
 

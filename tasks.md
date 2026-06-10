@@ -14,7 +14,7 @@ Goal: Knock out the remaining Phase 5 / public-release checklist items and cut v
 - [x] Step 9: Scrub real lab subnet from docs/profiles/tests -> Status: Done (now `192.168.1.x` placeholders; history retains old IPs, accepted as low risk)
 
 ## Remaining before flipping repo public
-- Run a proper gitleaks pass, then check off the last release-plan item.
+- Nothing blocking — gitleaks pass over full history (130 commits) came back clean 2026-06-09; every release-plan checkbox is checked. Re-run gitleaks right before flipping visibility if more commits land.
 - Optional: built-in auth (reverse-proxy auth is the documented path), docs site.
 
 ## QA
