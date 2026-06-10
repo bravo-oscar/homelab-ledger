@@ -36,3 +36,6 @@ First versioned release. Covers roadmap phases 0–4 plus public-packaging groun
 
 - Docker build was missing the `@homelab-ledger/shared` workspace (package.json
   and built dist), which broke image builds since the shared package was introduced
+- `npm test` failed on fresh checkouts (and in CI) because the shared workspace
+  was never built before tests resolved `@homelab-ledger/shared`; a `pretest`
+  hook now builds it first
