@@ -21,7 +21,7 @@ const service = (overrides: Partial<Service> = {}): Service => ({
   proxy_mode: 'caddy',
   tls_mode: 'caddy_public_cert',
   target_scheme: 'https',
-  target_host: '10.2.3.20',
+  target_host: '192.168.1.20',
   target_port: 443,
   notes: '',
   ...overrides

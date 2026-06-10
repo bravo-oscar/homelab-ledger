@@ -18,7 +18,7 @@ const baseService: Service = {
   proxy_mode: 'caddy',
   tls_mode: 'caddy_public_cert',
   target_scheme: 'http',
-  target_host: '10.2.3.10',
+  target_host: '192.168.1.10',
   target_port: 8006,
   notes: ''
 };
@@ -28,11 +28,11 @@ describe('routePlanning', () => {
     const items = buildProxyPlanItems([baseService], '*.home.arpa', false);
     expect(items).toHaveLength(1);
     expect(items[0].hostname).toBe('proxmox-web-ui.home.arpa');
-    expect(items[0].target?.upstream).toBe('http://10.2.3.10:8006');
+    expect(items[0].target?.upstream).toBe('http://192.168.1.10:8006');
   });
 
   it('filters no-route services and only-needs-work clean services', () => {
-    const clean = { ...baseService, id: 2, desired_hostname: 'clean.home.arpa', url: 'https://10.2.3.10:8006', target_host: '', target_port: undefined };
+    const clean = { ...baseService, id: 2, desired_hostname: 'clean.home.arpa', url: 'https://192.168.1.10:8006', target_host: '', target_port: undefined };
     const hidden = { ...baseService, id: 3, proxy_mode: 'none' };
     expect(buildProxyPlanItems([clean, hidden], 'home.arpa', true)).toHaveLength(0);
     expect(buildProxyPlanItems([clean, hidden], 'home.arpa', false)).toHaveLength(1);
@@ -40,8 +40,8 @@ describe('routePlanning', () => {
 
   it('renders caddy and DNS plans', () => {
     const items = buildProxyPlanItems([{ ...baseService, desired_hostname: 'pve.home.arpa', tls_mode: 'upstream_self_signed', target_scheme: 'https' }], 'home.arpa', false);
-    expect(buildCaddyPlan(items)).toContain('reverse_proxy https://10.2.3.10:8006');
+    expect(buildCaddyPlan(items)).toContain('reverse_proxy https://192.168.1.10:8006');
     expect(buildCaddyPlan(items)).toContain('tls_insecure_skip_verify');
-    expect(buildDnsPlan(items, '10.2.3.2')).toBe('pve.home.arpa  A  10.2.3.2');
+    expect(buildDnsPlan(items, '192.168.1.2')).toBe('pve.home.arpa  A  192.168.1.2');
   });
 });

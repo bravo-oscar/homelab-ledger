@@ -4,7 +4,7 @@ import type { Check, Host, Service } from '../types.js';
 
 describe('formMappers', () => {
   it('maps hosts to editable form state', () => {
-    const host: Host = { id: 1, name: 'PVE', hostname: undefined, ip_address: '10.2.3.10', kind: 'proxmox', environment: 'homelab', criticality: 'critical', notes: '', parent_host_id: 9 };
+    const host: Host = { id: 1, name: 'PVE', hostname: undefined, ip_address: '192.168.1.10', kind: 'proxmox', environment: 'homelab', criticality: 'critical', notes: '', parent_host_id: 9 };
     expect(hostToForm(host)).toMatchObject({ name: 'PVE', hostname: '', parent_host_id: '9', criticality: 'critical' });
   });
 
@@ -27,7 +27,7 @@ describe('formMappers', () => {
       proxy_mode: 'caddy',
       tls_mode: 'upstream_self_signed',
       target_scheme: 'https',
-      target_host: '10.2.3.10',
+      target_host: '192.168.1.10',
       target_port: 8006,
       notes: ''
     };

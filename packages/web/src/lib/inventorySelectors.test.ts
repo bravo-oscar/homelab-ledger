@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents, selectedDependsOn, selectedHost, selectedService } from './inventorySelectors.js';
 import type { Dependency, Host, Service } from '../types.js';
 
-const host = (overrides: Partial<Host> = {}): Host => ({ id: 1, name: 'Proxmox', hostname: 'pve', ip_address: '10.2.3.10', kind: 'proxmox', environment: 'prod', criticality: 'critical', notes: '', ...overrides });
+const host = (overrides: Partial<Host> = {}): Host => ({ id: 1, name: 'Proxmox', hostname: 'pve', ip_address: '192.168.1.10', kind: 'proxmox', environment: 'prod', criticality: 'critical', notes: '', ...overrides });
 const service = (overrides: Partial<Service> = {}): Service => ({
   id: 1,
   host_id: 1,
@@ -23,7 +23,7 @@ const service = (overrides: Partial<Service> = {}): Service => ({
   proxy_mode: 'caddy',
   tls_mode: 'caddy_public_cert',
   target_scheme: 'https',
-  target_host: '10.2.3.10',
+  target_host: '192.168.1.10',
   target_port: 8006,
   notes: '',
   ...overrides
@@ -41,7 +41,7 @@ describe('inventorySelectors', () => {
   });
 
   it('filters hosts by selected host and linked service names', () => {
-    const hosts = [host(), host({ id: 2, name: 'Media Box', hostname: 'media', ip_address: '10.2.3.20', kind: 'lxc' })];
+    const hosts = [host(), host({ id: 2, name: 'Media Box', hostname: 'media', ip_address: '192.168.1.20', kind: 'lxc' })];
     const services = [service(), service({ id: 2, host_id: 2, name: 'Jellyfin' })];
     expect(filterHosts(hosts, services, { ...filters, search: 'jelly' }).map(item => item.id)).toEqual([2]);
     expect(filterHosts(hosts, services, { ...filters, selectedHostId: 1 }).map(item => item.id)).toEqual([1]);

@@ -11,7 +11,7 @@ Current proof point:
 
 Current rollout state, late 2026-06-03:
 
-- PBS was restored from OVA and returned to static IP `10.2.3.4`.
+- PBS was restored from OVA and returned to static IP `192.168.1.4`.
 - The accidental root-disk-backed datastore was removed after filling the PBS root disk.
 - A larger datastore disk is mounted at `/mnt/ugreen-pbs`; PBS datastore `UGREEN_PBS` was recreated there.
 - Proxmox VE storage ID `PBS` targets PBS datastore `UGREEN_PBS` with token `proxmox@pbs!PBS-api`.

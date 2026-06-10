@@ -85,13 +85,17 @@ sudo systemctl restart homelab-ledger
 
 The Proxmox infrastructure dashboard is read-only and uses API tokens from the service environment. Do not commit real token values.
 
-Add these to `/etc/homelab-ledger.env` on the deployed Ledger host:
+Add these to `/etc/homelab-ledger.env` on the deployed Ledger host. All IP
+addresses in the examples below (and throughout these docs) are `192.168.1.x`
+placeholders — substitute the real addresses or hostnames of your PVE node,
+PBS instance, and firewall. The token IDs, datastore name, and VMID tiers are
+likewise examples; use the values from your own cluster:
 
 ```bash
-PVE_API_URL=https://10.2.3.5:8006
+PVE_API_URL=https://192.168.1.5:8006
 PVE_API_TOKEN_ID=claw@pam!claw-api
 PVE_API_TOKEN_SECRET=REDACTED
-PBS_API_URL=https://10.2.3.4:8007
+PBS_API_URL=https://192.168.1.4:8007
 PBS_API_TOKEN_ID=claw@pbs!claw-api
 PBS_API_TOKEN_SECRET=REDACTED
 PBS_DATASTORE=UGREEN_PBS
@@ -128,7 +132,8 @@ Install `pfSense-pkg-RESTAPI` on the firewall, issue an API key, then add to
 
 ```bash
 # Either https://firewall:port or https://firewall:port/api/v2 works.
-PFSENSE_API_URL=https://10.2.3.1:10443
+# 192.168.1.1 is a placeholder — use your firewall's address.
+PFSENSE_API_URL=https://192.168.1.1:10443
 PFSENSE_API_KEY=REDACTED
 # Header the key is sent in (pfREST default is X-API-Key).
 PFSENSE_API_KEY_HEADER=X-API-Key

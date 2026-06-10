@@ -4,7 +4,7 @@ Homelab Ledger should discover cautiously. Scans must create reviewable candidat
 
 ## First pass
 
-- ✅ CIDR input, e.g. `10.2.3.0/24`
+- ✅ CIDR input, e.g. `192.168.1.0/24`
 - ✅ TCP probe common management ports: 22, 25, 53, 80, 443, 465, 587, 8006, 8080, 8443
 - ✅ Store candidates with IP, open ports, guessed kind, first_seen_at, last_seen_at, status
 - ✅ UI review actions:

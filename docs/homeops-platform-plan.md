@@ -35,7 +35,7 @@ Current Homelab Ledger devices/services become the canonical model:
 Needed schema additions:
 
 - `desired_hostname`, e.g. `proxmox.sambo.pw`
-- `internal_target`, e.g. `10.2.3.20:8006`
+- `internal_target`, e.g. `192.168.1.20:8006`
 - `desired_scheme`, usually `https`
 - `exposure`, e.g. `lan`, `vpn`, `public`, `blocked`
 - `tls_mode`, e.g. `caddy_internal`, `acme_dns01`, `self_signed`, `upstream_tls`, `none`
@@ -52,7 +52,7 @@ The easiest sane default for a homelab is usually **central reverse proxy termin
 - Caddy owns trusted HTTPS on `*.sambo.pw`.
 - Internal apps can keep listening on weird ports.
 - Users browse clean names like `https://proxmox.sambo.pw`.
-- Caddy proxies to `http://10.2.3.20:8006` or `https://10.2.3.20:8006` as needed.
+- Caddy proxies to `http://192.168.1.20:8006` or `https://192.168.1.20:8006` as needed.
 - DNS points names to the Caddy LXC/IP.
 
 This avoids uploading certificates into every random appliance unless the appliance truly requires its own cert.
@@ -110,7 +110,7 @@ Example generated Caddyfile fragment:
 
 ```caddyfile
 proxmox.sambo.pw {
-  reverse_proxy https://10.2.3.20:8006 {
+  reverse_proxy https://192.168.1.20:8006 {
     transport http {
       tls_insecure_skip_verify
     }
@@ -118,7 +118,7 @@ proxmox.sambo.pw {
 }
 
 homeassistant.sambo.pw {
-  reverse_proxy http://10.2.3.30:8123
+  reverse_proxy http://192.168.1.30:8123
 }
 ```
 

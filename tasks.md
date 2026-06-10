@@ -9,11 +9,12 @@ Goal: Knock out the remaining Phase 5 / public-release checklist items and cut v
 - [x] Step 4: Pluggable check-kind registry + `docs/extending-checks.md` -> Status: Done, 5 new tests
 - [x] Step 5: Docker build verified in CI (and fixed missing shared workspace in Dockerfile) -> Status: Done
 - [x] Step 6: README screenshot via headless Chrome -> Status: Done
-- [x] Step 7: Secret scan of full history -> Status: Done (no secrets; 10.2.3.x subnet flagged for review pre-public)
+- [x] Step 7: Secret scan of full history -> Status: Done (no secrets found)
 - [x] Step 8: CHANGELOG.md + version 0.1.0 + tag -> Status: Done
+- [x] Step 9: Scrub real lab subnet from docs/profiles/tests -> Status: Done (now `192.168.1.x` placeholders; history retains old IPs, accepted as low risk)
 
 ## Remaining before flipping repo public
-- Decide whether `10.2.3.x` in docs/lab-profiles mirrors the real lab subnet; scrub/squash if so, then run a proper gitleaks pass.
+- Run a proper gitleaks pass, then check off the last release-plan item.
 - Optional: built-in auth (reverse-proxy auth is the documented path), docs site.
 
 ## QA
