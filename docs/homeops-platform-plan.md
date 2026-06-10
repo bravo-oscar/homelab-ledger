@@ -18,7 +18,7 @@ Homelabs mostly work until they do not. The pain is not one missing dashboard, i
 
 ## North Star
 
-A homelab operator should be able to import or discover services, assign names like `service.sambo.pw`, generate a reviewed Caddy/DNS/certificate plan, apply the plan safely, monitor patch/security/logging/backup health, and open tickets when something drifts.
+A homelab operator should be able to import or discover services, assign names like `service.home.arpa`, generate a reviewed Caddy/DNS/certificate plan, apply the plan safely, monitor patch/security/logging/backup health, and open tickets when something drifts.
 
 ## Product Shape
 
@@ -34,7 +34,7 @@ Current Homelab Ledger devices/services become the canonical model:
 
 Needed schema additions:
 
-- `desired_hostname`, e.g. `proxmox.sambo.pw`
+- `desired_hostname`, e.g. `proxmox.home.arpa`
 - `internal_target`, e.g. `192.168.1.20:8006`
 - `desired_scheme`, usually `https`
 - `exposure`, e.g. `lan`, `vpn`, `public`, `blocked`
@@ -49,9 +49,9 @@ Needed schema additions:
 
 The easiest sane default for a homelab is usually **central reverse proxy termination**:
 
-- Caddy owns trusted HTTPS on `*.sambo.pw`.
+- Caddy owns trusted HTTPS on `*.home.arpa`.
 - Internal apps can keep listening on weird ports.
-- Users browse clean names like `https://proxmox.sambo.pw`.
+- Users browse clean names like `https://proxmox.home.arpa`.
 - Caddy proxies to `http://192.168.1.20:8006` or `https://192.168.1.20:8006` as needed.
 - DNS points names to the Caddy LXC/IP.
 
@@ -60,7 +60,7 @@ This avoids uploading certificates into every random appliance unless the applia
 #### Certificate Strategy Options
 
 1. **Recommended default: Caddy + ACME DNS-01 wildcard**
-   - One wildcard cert for `*.sambo.pw`.
+   - One wildcard cert for `*.home.arpa`.
    - Caddy renews automatically.
    - DNS provider API token handles ACME challenge.
    - Best UX for most internal web UIs.
@@ -109,7 +109,7 @@ Flow:
 Example generated Caddyfile fragment:
 
 ```caddyfile
-proxmox.sambo.pw {
+proxmox.home.arpa {
   reverse_proxy https://192.168.1.20:8006 {
     transport http {
       tls_insecure_skip_verify
@@ -117,7 +117,7 @@ proxmox.sambo.pw {
   }
 }
 
-homeassistant.sambo.pw {
+homeassistant.home.arpa {
   reverse_proxy http://192.168.1.30:8123
 }
 ```
@@ -150,7 +150,7 @@ Targets:
 
 Flow:
 
-1. Service desired hostname: `service.sambo.pw`
+1. Service desired hostname: `service.home.arpa`
 2. Ledger knows route target:
    - usually Caddy IP for web services
    - direct device IP for non-web services if desired
@@ -237,7 +237,7 @@ Connectors later:
 - Proxmox VE backup jobs and task history
 - Proxmox Backup Server datastore snapshots and verify jobs
 - Proxmox snapshots
-- TrueNAS/UGREEN/NAS snapshots
+- TrueNAS/NAS snapshots
 - pfSense config backups
 - Caddy config snapshots
 - Git repo config backups

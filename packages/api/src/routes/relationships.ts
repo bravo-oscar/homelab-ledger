@@ -42,7 +42,7 @@ function buildStarterDependencies(services: ServiceRow[]) {
   const unraid = findService(services, ['unraid']);
   const items: StarterDependency[] = [];
 
-  pushDependency(items, pbs, ugreen, 'PBS datastore lives on UGREEN-backed storage.');
+  pushDependency(items, pbs, ugreen, 'PBS datastore lives on NAS-backed storage.');
   pushDependency(items, caddy, proxmox, 'Caddy gateway is hosted on Proxmox infrastructure.');
 
   for (const service of services) {

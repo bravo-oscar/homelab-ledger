@@ -4,7 +4,7 @@ Goal: make restore confidence visible in Homelab Ledger instead of relying on me
 
 Current proof point:
 
-- Proxmox Backup Server is installed on UGREEN and reachable from Proxmox.
+- Proxmox Backup Server is installed on NAS and reachable from Proxmox.
 - Test backup completed for LXC `100` (`heimdall-dashboard`).
 - Restore validation completed by restoring that backup to LXC `910`, booting it, and confirming the dashboard was reachable.
 - Result: PBS backup/restore pipeline is proven for at least one LXC.
@@ -13,8 +13,8 @@ Current rollout state, late 2026-06-03:
 
 - PBS was restored from OVA and returned to static IP `192.168.1.4`.
 - The accidental root-disk-backed datastore was removed after filling the PBS root disk.
-- A larger datastore disk is mounted at `/mnt/ugreen-pbs`; PBS datastore `UGREEN_PBS` was recreated there.
-- Proxmox VE storage ID `PBS` targets PBS datastore `UGREEN_PBS` with token `proxmox@pbs!PBS-api`.
+- A larger datastore disk is mounted at `/mnt/pbs-datastore`; PBS datastore `HOMELAB_PBS` was recreated there.
+- Proxmox VE storage ID `PBS` targets PBS datastore `HOMELAB_PBS` with token `proxmox@pbs!PBS-api`.
 - Tier 0 backups for `103,107,117,129` completed cleanly after the datastore repair.
 - Tier 1 backups for `100,124,125,133` landed; `134` was rerun after a signal interruption and needs confirmation before marking Tier 1 complete.
 
@@ -38,7 +38,7 @@ Policy:
 
 ### Tier 1, critical services
 
-Examples: Spacity News, Review Monitor, TimeSplit, Home Assistant, important LXCs/VMs.
+Examples: public website, review app, event app, Home Assistant, important LXCs/VMs.
 
 Policy:
 
@@ -106,7 +106,7 @@ For the completed test:
 - Label: `PBS restore test, LXC 100 to LXC 910`
 - Kind: `pbs-restore-test`
 - Status: `available`
-- Artifact/ref: `source=lxc/100 restore=lxc/910 datastore=UGREEN PBS`
+- Artifact/ref: `source=lxc/100 restore=lxc/910 datastore=HOMELAB PBS`
 - Verified at: `2026-06-02`
 - Review after days: `90`
 - Notes: `Backup restored, LXC 910 booted, dashboard reachable.`
@@ -163,7 +163,7 @@ Authentication:
 
 ### Morning verification checklist after datastore rebuild
 
-1. Confirm VM/CT `134` has a successful snapshot in `UGREEN_PBS`.
+1. Confirm VM/CT `134` has a successful snapshot in `HOMELAB_PBS`.
 2. Confirm Homelab Ledger's Proxmox dashboard sees Tier 0 and Tier 1 PBS snapshots.
 3. Run one non-destructive restore test into an unused VMID/CTID.
 4. Record the restore proof in Ledger, including source ID, restore-test ID, PBS snapshot reference, date, health check result, and any cleanup performed.
@@ -228,7 +228,7 @@ Then derive recovery risks from both manual recovery points and imported backup 
 
 ## Open questions for Bo
 
-- Final retention policy for `UGREEN_PBS` once scheduled backup jobs are added.
+- Final retention policy for `HOMELAB_PBS` once scheduled backup jobs are added.
 - Whether Tier 0/Tier 1 membership should be encoded in Ledger service/device metadata instead of hard-coded in the dashboard logic.
 - Which representative workload should be used for the first post-rebuild restore test.
 

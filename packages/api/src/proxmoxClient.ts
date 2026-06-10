@@ -243,7 +243,7 @@ export async function getProxmoxMetrics(timeframe: string = 'hour') {
 export async function getProxmoxDashboard() {
   const pveConfigured = Boolean(process.env.PVE_API_URL && process.env.PVE_API_TOKEN_ID && process.env.PVE_API_TOKEN_SECRET);
   const pbsConfigured = Boolean(process.env.PBS_API_URL && process.env.PBS_API_TOKEN_ID && process.env.PBS_API_TOKEN_SECRET);
-  const datastore = process.env.PBS_DATASTORE ?? 'UGREEN_PBS';
+  const datastore = process.env.PBS_DATASTORE ?? 'HOMELAB_PBS';
 
   if (!pveConfigured) {
     return { configured: false, pveConfigured, pbsConfigured, datastore, errors: ['PVE connector is not configured'] };

@@ -38,7 +38,7 @@
   ],
   "recovery_points": [
     { "service": "Proxmox Web UI", "label": "pre-validation-snapshot", "kind": "snapshot", "status": "available", "artifact_ref": "pve-core/snapshots/pre-validation", "verified_at": "2026-06-01T12:00:00Z", "review_after_days": 14, "notes": "Known-good snapshot before validation profile testing." },
-    { "service": "Proxmox Backup Server", "label": "pbs-datastore-verification", "kind": "backup-verification", "status": "available", "artifact_ref": "UGREEN_PBS/latest-verified", "verified_at": "2026-06-03T12:00:00Z", "review_after_days": 7, "notes": "Validates backup freshness panels." },
+    { "service": "Proxmox Backup Server", "label": "pbs-datastore-verification", "kind": "backup-verification", "status": "available", "artifact_ref": "HOMELAB_PBS/latest-verified", "verified_at": "2026-06-03T12:00:00Z", "review_after_days": 7, "notes": "Validates backup freshness panels." },
     { "service": "Core Switch Management", "label": "switch-config-export", "kind": "config-export", "status": "stale", "artifact_ref": "configs/core-switch/startup-config", "verified_at": "2026-04-01T12:00:00Z", "review_after_days": 30, "notes": "Intentionally stale to validate recovery risk radar." },
     { "label": "manual-lab-runbook-review", "kind": "manual", "status": "available", "artifact_ref": "docs/private-ops.md", "verified_at": "2026-06-01T12:00:00Z", "review_after_days": 30, "notes": "Device-independent recovery checklist review." }
   ]

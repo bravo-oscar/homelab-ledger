@@ -4,6 +4,13 @@ All notable changes to Homelab Ledger are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x while the schema and API are still settling).
 
+## [Unreleased]
+
+### Changed
+
+- Genericized remaining public docs/examples/defaults that referenced a specific
+  lab domain, NAS brand, datastore name, or private project names.
+
 ## [0.1.0] - 2026-06-09
 
 First versioned release. Covers roadmap phases 0–4 plus public-packaging groundwork.

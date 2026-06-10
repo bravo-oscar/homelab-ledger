@@ -25,7 +25,7 @@ Features:
 
 Exit criteria:
 
-- Add Claw VM, Spacity VPS, Proxmox, Unraid, UGREEN, TimeSplit, Review Monitor, OpenClaw Gateway
+- Add automation VM, public VPS, Proxmox, Unraid, NAS, event app, review app, OpenClaw Gateway
 - Dashboard shows hosts/services by status and criticality
 
 ## Phase 2: Health Checks
@@ -80,7 +80,7 @@ Features:
 
 Exit criteria:
 
-- UGREEN/Unraid/Proxmox/Caddy dependencies are visible
+- NAS/Unraid/Proxmox/Caddy dependencies are visible
 
 ## Phase 5: Public/Test Packaging
 
