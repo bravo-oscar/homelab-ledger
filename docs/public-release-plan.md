@@ -1,5 +1,9 @@
 # Public Release Plan
 
+**The repo went public on 2026-06-09** with all checklist items below complete.
+GitHub private vulnerability reporting, secret scanning, and push protection are
+enabled on the repo. This doc is kept as the record of what was required.
+
 Homelab Ledger starts private, but should stay packageable enough to become public later without a rewrite.
 
 ## Public-ready principles

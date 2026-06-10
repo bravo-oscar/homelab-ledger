@@ -13,9 +13,10 @@ Goal: Knock out the remaining Phase 5 / public-release checklist items and cut v
 - [x] Step 8: CHANGELOG.md + version 0.1.0 + tag -> Status: Done
 - [x] Step 9: Scrub real lab subnet from docs/profiles/tests -> Status: Done (now `192.168.1.x` placeholders; history retains old IPs, accepted as low risk)
 
-## Remaining before flipping repo public
-- Nothing blocking — gitleaks pass over full history (130 commits) came back clean 2026-06-09; every release-plan checkbox is checked. Re-run gitleaks right before flipping visibility if more commits land.
-- Optional: built-in auth (reverse-proxy auth is the documented path), docs site.
+## Public as of 2026-06-09
+- Repo flipped to public after a final clean gitleaks pass (131 commits).
+- GitHub private vulnerability reporting, secret scanning, and push protection enabled.
+- Optional future work: built-in auth (reverse-proxy auth is the documented path), docs site.
 
 ## QA
 - `npm test` (87 tests), `npm run check`, `npm run build` all pass.

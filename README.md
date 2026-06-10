@@ -76,6 +76,8 @@ Then open `http://localhost:4010`.
 Bug reports, feature requests, and environment reports are welcome via the
 issue templates. See `CONTRIBUTING.md` for local setup and PR expectations.
 
-## Future Public Packaging
+## Project Status
 
-This repo is private-first, but the project is being kept generic enough to package publicly later for testers. See `docs/public-release-plan.md`.
+Early but usable (v0.1.0). The repo is public for testers — expect rough edges,
+and keep your real inventory in your own private database, not in forks of this
+repo. The packaging history lives in `docs/public-release-plan.md`.
