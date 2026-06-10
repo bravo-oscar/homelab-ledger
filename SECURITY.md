@@ -15,7 +15,7 @@ Do not expose it directly to the public internet.
 - Do not commit real IP maps, hostnames, SSH details, secrets, tokens, backup paths, or runbooks containing credentials.
 - Store production data only in the SQLite database or private environment/config files.
 - Back up the SQLite database securely.
-- Add reverse-proxy authentication before exposing beyond a trusted network.
+- Add reverse-proxy authentication before exposing beyond a trusted network (see `docs/reverse-proxy-auth.md`).
 
 ## Data Model Warning
 

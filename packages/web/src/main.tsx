@@ -34,6 +34,7 @@ import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectS
 import { checkToForm, hostToForm, serviceToForm } from './lib/formMappers.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from './lib/formPayloads.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
+import { hostDeleteImpact, serviceDeleteImpact } from './lib/deleteImpact.js';
 import { restoreOrder as selectRestoreOrder, serviceDownstreamImpact } from './lib/dependencyImpact.js';
 import { buildHostImpact } from './lib/hostImpact.js';
 import { buildLabQualityReport } from './lib/labQuality.js';
@@ -269,7 +270,7 @@ function App() {
   function cancelServiceEdit() { setEditingServiceId(null); setServiceForm(emptyService); }
 
   async function deleteHost(id: number) {
-    if (!confirm('Delete this device? Linked services will remain but lose their device link.')) return;
+    if (!confirm(hostDeleteImpact(id, hosts, services).confirmMessage)) return;
     setBusy(`host-${id}`); setError(null);
     try { await jsonFetch(`/api/hosts/${id}`, { method: 'DELETE' }); await load(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete device'); }
@@ -277,7 +278,7 @@ function App() {
   }
 
   async function deleteService(id: number) {
-    if (!confirm('Delete this service and its checks?')) return;
+    if (!confirm(serviceDeleteImpact(id, dependencies, blastRadius).confirmMessage)) return;
     setBusy(`service-${id}`); setError(null);
     try { await jsonFetch(`/api/services/${id}`, { method: 'DELETE' }); await load(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete service'); }

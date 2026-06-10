@@ -137,6 +137,31 @@ function upsertBackupArtifact(sourceId: number, snapshot: PbsSnapshot) {
   );
 }
 
+export type ScheduledBackupSyncHandle = { stop: () => void };
+
+// Periodic read-only PBS artifact sync, mirroring startScheduledChecks. Only
+// runs when the PBS connector is configured; BACKUP_SYNC_INTERVAL_MS=0 disables.
+export function startScheduledBackupSync(intervalMs = Number(process.env.BACKUP_SYNC_INTERVAL_MS ?? 21_600_000)): ScheduledBackupSyncHandle | null {
+  if (process.env.DISABLE_SCHEDULER === 'true') return null;
+  if (!Number.isFinite(intervalMs) || intervalMs <= 0) return null;
+  const pbsConfigured = Boolean(process.env.PBS_API_URL && process.env.PBS_API_TOKEN_ID && process.env.PBS_API_TOKEN_SECRET);
+  if (!pbsConfigured) return null;
+
+  let running = false;
+  const sync = () => {
+    if (running) return;
+    running = true;
+    Promise.resolve()
+      .then(() => syncProxmoxSource(upsertDefaultProxmoxSource()))
+      .catch(error => console.error('scheduled backup sync failed', error))
+      .finally(() => { running = false; });
+  };
+  const timer = setInterval(sync, intervalMs).unref();
+  // Prime once at startup so backup visibility doesn't wait for the first tick.
+  sync();
+  return { stop: () => clearInterval(timer) };
+}
+
 export async function registerBackupRoutes(app: FastifyInstance) {
   app.get('/api/backup-sources', async () => {
     return db.prepare(`

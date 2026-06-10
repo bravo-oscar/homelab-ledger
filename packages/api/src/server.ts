@@ -8,7 +8,7 @@ import { db, migrate, seed } from './db.js';
 import { startScheduledChecks } from './checkRunner.js';
 import { loggerConfig } from './lib/logger.js';
 import { recordAudit } from './lib/audit.js';
-import { registerBackupRoutes } from './routes/backup.js';
+import { registerBackupRoutes, startScheduledBackupSync } from './routes/backup.js';
 import { registerCheckRoutes } from './routes/checks.js';
 import { registerDiscoveryRoutes } from './routes/discovery.js';
 import { registerDnsRoutes } from './routes/dns.js';
@@ -87,12 +87,14 @@ async function startServer() {
   seed();
   const app = await createApp();
   const scheduledChecks = startScheduledChecks();
+  const scheduledBackupSync = startScheduledBackupSync();
 
   const port = Number(process.env.PORT ?? 4010);
   const host = process.env.HOST ?? '127.0.0.1';
   const shutdown = async (signal: NodeJS.Signals) => {
     app.log.info({ signal }, 'shutting down');
     scheduledChecks?.stop();
+    scheduledBackupSync?.stop();
     await app.close();
     db.close();
   };

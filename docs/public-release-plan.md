@@ -13,7 +13,7 @@ Homelab Ledger starts private, but should stay packageable enough to become publ
 
 ## Before making the repo public
 
-- [ ] Add authentication or document reverse-proxy auth clearly.
+- [x] Add authentication or document reverse-proxy auth clearly (see `docs/reverse-proxy-auth.md`).
 - [ ] Add import/export for generic sample data.
 - [ ] Add first-run setup wizard or empty-state onboarding.
 - [ ] Add screenshots/GIF to README.

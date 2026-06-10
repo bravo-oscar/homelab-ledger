@@ -111,6 +111,12 @@ sudo systemctl restart homelab-ledger
 
 The connector currently reads node status, cluster resources, VM/LXC inventory, storage usage, backup jobs, recent tasks, PBS datastore status, and PBS datastore snapshots from `PBS_DATASTORE`. Workload tiers drive backup freshness policy: Tier 0 is stale after 2 days, Tier 1 after 4 days, Tier 2 after 10 days, and Tier 3 after 45 days. It does not trigger backups, restores, pruning, deletes, or writes.
 
+When the PBS connector is configured, the server also auto-syncs PBS snapshot
+artifacts into the Recovery view on a schedule (default every 6 hours, plus once
+at startup). Tune or disable with `BACKUP_SYNC_INTERVAL_MS` (`0` disables;
+`DISABLE_SCHEDULER=true` also turns it off). Manual sync from the Infrastructure
+view still works the same way.
+
 The live **Metrics** view reuses these same `PVE_API_*` tokens to pull per-node CPU/memory/network/load RRD time-series — no extra config is needed once the Proxmox connector is set.
 
 ## Optional pfSense connector
