@@ -4,6 +4,8 @@ A local-first HomeOps Control Center for homelabs.
 
 Homelab Ledger tracks what you run, where it lives, whether it is healthy, whether it is backed up, and how to recover it when something breaks.
 
+![Homelab Ledger dashboard](docs/images/dashboard.png)
+
 ## MVP Promise
 
 Answer five questions quickly:
@@ -34,22 +36,32 @@ Web defaults to `http://localhost:5173`.
 
 ## Status
 
-MVP scaffold is running:
+The core roadmap (inventory, health checks, backup awareness, dependency map) is implemented:
 
-- SQLite schema and demo seed data
-- Host and service CRUD endpoints
-- Basic dashboard with add-host/add-service forms
-- Manual and scheduled HTTP health checks
-- Automatic incident open/resolve behavior
-- Docker/LXC deployment assets
-- GitHub Actions CI
+- Host/service inventory with criticality, runbooks, and rollback plans
+- HTTP/HTTPS, TCP, SMTP, and TLS-expiry health checks on a scheduler, with a pluggable check-kind registry (`docs/extending-checks.md`)
+- Automatic incident open/resolve lifecycle
+- Backup policies, recovery points, restore-order planning, and risk flags
+- Read-only Proxmox/PBS and pfSense connectors with scheduled backup-artifact sync
+- Dependency graph, blast-radius, and host-impact views
+- CSV import (preview-first), JSON export, network discovery scan
+- Docker/LXC deployment assets and GitHub Actions CI
 
 See `ROADMAP.md`, `docs/product-plan.md`, and `docs/deployment.md`.
 
+## Try it with example data
+
+Demo data is seeded on first run. To load a fuller example homelab, open
+**Bulk Import** in the UI (enable admin controls), upload
+`examples/example-homelab.csv`, preview, then import — it creates 6 devices,
+7 services, and their checks.
 
 ## Security Note
 
-This MVP has no auth yet. Run it LAN/VPN-only. Do not commit real infrastructure inventory, secrets, or private runbooks. See `SECURITY.md` and `docs/private-ops.md`.
+This MVP has no built-in auth. Run it LAN/VPN-only, or front it with an
+authenticating reverse proxy — see `docs/reverse-proxy-auth.md`. Do not commit
+real infrastructure inventory, secrets, or private runbooks. See `SECURITY.md`
+and `docs/private-ops.md`.
 
 ## Docker
 
@@ -58,6 +70,11 @@ docker compose up -d --build
 ```
 
 Then open `http://localhost:4010`.
+
+## Contributing
+
+Bug reports, feature requests, and environment reports are welcome via the
+issue templates. See `CONTRIBUTING.md` for local setup and PR expectations.
 
 ## Future Public Packaging
 

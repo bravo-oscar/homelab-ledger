@@ -1,0 +1,46 @@
+name: Bug report
+description: Something in Homelab Ledger is broken or behaving unexpectedly.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: Steps to reproduce, expected behavior, actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs or error output
+      description: API logs, browser console errors, or check-runner output. Redact hostnames, IPs, and tokens.
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      placeholder: v0.1.0 or git SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How are you running it?
+      options:
+        - Docker Compose
+        - npm run dev (from source)
+        - systemd / LXC (from source)
+        - Other (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node version, browser, and any connectors in use (Proxmox/PBS, pfSense).
+      placeholder: |
+        OS: Debian 12 LXC
+        Node: 24.x
+        Browser: Firefox 130
+        Connectors: PBS only

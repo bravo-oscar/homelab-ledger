@@ -22,3 +22,25 @@ jobs:
       - run: npm test
       - run: npm run check
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker image
+        run: docker build -t homelab-ledger:ci .
+      - name: Smoke test container
+        run: |
+          docker run -d --rm --name ledger-ci -p 4010:4010 -e HOST=0.0.0.0 homelab-ledger:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4010/health > /dev/null; then
+              echo "health check passed"
+              docker stop ledger-ci
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "container never became healthy" >&2
+          docker logs ledger-ci
+          docker stop ledger-ci
+          exit 1

@@ -1,0 +1,30 @@
+name: Environment report
+description: Share how Homelab Ledger runs in your homelab — what worked, what didn't.
+labels: [environment-report]
+body:
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Hypervisor/NAS/firewall mix, where Ledger runs, rough scale (hosts/services). Redact anything private.
+      placeholder: |
+        Proxmox 8 cluster (3 nodes), TrueNAS, OPNsense
+        Ledger in a Debian LXC, ~12 devices / ~30 services
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked well?
+    validations:
+      required: true
+  - type: textarea
+    id: friction
+    attributes:
+      label: What was confusing or broken?
+      description: Install friction, unclear UI, checks that didn't fit your gear.
+  - type: textarea
+    id: missing
+    attributes:
+      label: What's missing for your lab?
+      description: Connectors, check types, views you wanted but didn't find.

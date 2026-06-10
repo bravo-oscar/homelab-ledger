@@ -4,8 +4,7 @@ import net from 'node:net';
 import pLimit from 'p-limit';
 import { db } from './db.js';
 
-type CheckKind = 'http' | 'tcp' | 'smtp';
-type CheckRow = { id: number; service_id: number; kind: CheckKind; target: string; service_name: string; tls_mode: string; desired_hostname?: string };
+type CheckRow = { id: number; service_id: number; kind: string; target: string; service_name: string; tls_mode: string; desired_hostname?: string };
 type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
 type ParsedSocketTarget = { host: string; port: number };
 type ScheduledChecksHandle = { stop: () => void };
@@ -224,34 +223,61 @@ function isRouteCheck(target: string, desiredHostname?: string) {
   }
 }
 
+// Pluggable check handlers. A handler receives the check row (kind, target,
+// plus service context like tls_mode) and returns a status + message; throwing
+// records the check as down with the error message. Register new kinds at
+// startup before the first run — see docs/extending-checks.md.
+export type CheckContext = Readonly<CheckRow>;
+export type CheckOutcome = { status: 'healthy' | 'degraded' | 'down' | 'unknown'; message: string };
+export type CheckHandler = (check: CheckContext) => Promise<CheckOutcome>;
+
+const checkHandlers = new Map<string, CheckHandler>();
+
+export function registerCheckKind(kind: string, handler: CheckHandler) {
+  const key = kind.trim().toLowerCase();
+  if (!key) throw new Error('Check kind must be a non-empty string');
+  checkHandlers.set(key, handler);
+}
+
+export function registeredCheckKinds(): string[] {
+  return [...checkHandlers.keys()];
+}
+
+registerCheckKind('http', async (check) => {
+  const response = await checkHttpUrl(check.target);
+  const reachable = response.statusCode >= 200 && response.statusCode < 400;
+  const secure = response.protocol === 'https' && response.tlsValid === true;
+  const expectedSelfSigned = response.tlsValid === false && check.tls_mode === 'upstream_self_signed' && !isRouteCheck(check.target, check.desired_hostname);
+  const status = reachable && (secure || expectedSelfSigned) ? 'healthy' : reachable ? 'degraded' : 'down';
+  const expiryNote = response.certExpires ? ` · CERT_EXPIRES=${response.certExpires}` : '';
+  const securityNote = response.protocol === 'http'
+    ? 'INSECURE_HTTP'
+    : response.tlsValid === false
+      ? expectedSelfSigned ? `TLS_INVALID_EXPECTED: ${response.tlsError}${expiryNote}` : `TLS_INVALID: ${response.tlsError}${expiryNote}`
+      : `TLS_VALID${expiryNote}`;
+  return { status, message: `HTTP ${response.statusCode} ${response.statusMessage} · ${securityNote}` };
+});
+
+registerCheckKind('tcp', async (check) => {
+  const response = await checkSocket(check.target);
+  return { status: 'healthy', message: response.message };
+});
+
+registerCheckKind('smtp', async (check) => {
+  const response = await checkSocket(check.target);
+  return { status: 'healthy', message: response.message.replace('TCP', 'SMTP') };
+});
+
 async function runSingleCheck(check: CheckRow) {
   const started = Date.now();
+  const handler = checkHandlers.get(check.kind.toLowerCase());
   try {
-    if (check.kind === 'http') {
-      const response = await checkHttpUrl(check.target);
-      const latency = Date.now() - started;
-      const reachable = response.statusCode >= 200 && response.statusCode < 400;
-      const secure = response.protocol === 'https' && response.tlsValid === true;
-      const expectedSelfSigned = response.tlsValid === false && check.tls_mode === 'upstream_self_signed' && !isRouteCheck(check.target, check.desired_hostname);
-      const status = reachable && (secure || expectedSelfSigned) ? 'healthy' : reachable ? 'degraded' : 'down';
-      const expiryNote = response.certExpires ? ` · CERT_EXPIRES=${response.certExpires}` : '';
-      const securityNote = response.protocol === 'http'
-        ? 'INSECURE_HTTP'
-        : response.tlsValid === false
-          ? expectedSelfSigned ? `TLS_INVALID_EXPECTED: ${response.tlsError}${expiryNote}` : `TLS_INVALID: ${response.tlsError}${expiryNote}`
-          : `TLS_VALID${expiryNote}`;
-      const message = `HTTP ${response.statusCode} ${response.statusMessage} · ${securityNote}`;
-      return recordResult(check, status, message, latency);
-    }
-
-    const response = await checkSocket(check.target);
-    const latency = Date.now() - started;
-    const label = check.kind === 'smtp' ? 'SMTP' : 'TCP';
-    return recordResult(check, 'healthy', response.message.replace('TCP', label), latency);
+    if (!handler) return recordResult(check, 'unknown', `No handler registered for check kind "${check.kind}"`, 0);
+    const outcome = await handler(check);
+    return recordResult(check, outcome.status, outcome.message, Date.now() - started);
   } catch (error) {
-    const latency = Date.now() - started;
     const message = error instanceof Error ? error.message : 'Unknown check failure';
-    return recordResult(check, 'down', message, latency);
+    return recordResult(check, 'down', message, Date.now() - started);
   }
 }
 
@@ -263,7 +289,7 @@ export async function runChecks() {
     SELECT checks.*, services.name AS service_name, services.tls_mode, services.desired_hostname
     FROM checks
     JOIN services ON services.id = checks.service_id
-    WHERE checks.enabled = 1 AND checks.kind IN ('http', 'tcp', 'smtp')
+    WHERE checks.enabled = 1
   `).all() as CheckRow[];
 
   try {

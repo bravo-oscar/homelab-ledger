@@ -1,6 +1,7 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package*.json ./
+COPY packages/shared/package*.json packages/shared/
 COPY packages/api/package*.json packages/api/
 COPY packages/web/package*.json packages/web/
 RUN npm ci
@@ -14,9 +15,11 @@ ENV NODE_ENV=production \
     PORT=4010 \
     HOMELAB_LEDGER_DB=/data/homelab-ledger.sqlite
 COPY package*.json ./
+COPY packages/shared/package*.json packages/shared/
 COPY packages/api/package*.json packages/api/
 COPY packages/web/package*.json packages/web/
-RUN npm ci --omit=dev --workspace @homelab-ledger/api && npm cache clean --force
+RUN npm ci --omit=dev --workspace @homelab-ledger/api --workspace @homelab-ledger/shared && npm cache clean --force
+COPY --from=build /app/packages/shared/dist packages/shared/dist
 COPY --from=build /app/packages/api/dist packages/api/dist
 COPY --from=build /app/packages/web/dist packages/web/dist
 VOLUME ["/data"]

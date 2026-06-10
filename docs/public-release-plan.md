@@ -14,16 +14,21 @@ Homelab Ledger starts private, but should stay packageable enough to become publ
 ## Before making the repo public
 
 - [x] Add authentication or document reverse-proxy auth clearly (see `docs/reverse-proxy-auth.md`).
-- [ ] Add import/export for generic sample data.
-- [ ] Add first-run setup wizard or empty-state onboarding.
-- [ ] Add screenshots/GIF to README.
-- [ ] Add issue templates for bugs, feature requests, and environment reports.
-- [ ] Add CONTRIBUTING.md.
-- [ ] Add CODE_OF_CONDUCT.md if outside contributors are expected.
-- [ ] Verify Docker image build locally or in CI.
-- [ ] Add versioned releases and changelog.
-- [ ] Add a security disclosure/contact process.
+- [x] Add import/export for generic sample data (`examples/example-homelab.csv`, CSV import + JSON export).
+- [x] Add first-run setup wizard or empty-state onboarding (empty-state guidance + data-quality panel; no wizard).
+- [x] Add screenshots/GIF to README (`docs/images/dashboard.png`).
+- [x] Add issue templates for bugs, feature requests, and environment reports.
+- [x] Add CONTRIBUTING.md.
+- [x] Add CODE_OF_CONDUCT.md if outside contributors are expected.
+- [x] Verify Docker image build locally or in CI (CI `docker` job builds the image and smoke-tests `/health`).
+- [x] Add versioned releases and changelog (`CHANGELOG.md`, tags from v0.1.0).
+- [x] Add a security disclosure/contact process (SECURITY.md reporting section).
 - [ ] Review repo with secret scanning before flipping visibility.
+  - 2026-06-09 pattern scan of full history: no credentials, keys, tokens, or
+    webhooks found. Open question before going public: `10.2.3.x` addresses in
+    docs/lab-profiles — if that mirrors the real lab subnet, scrub current docs
+    and consider squashing history; if fictional, run a proper `gitleaks` pass
+    and check this off.
 
 ## Feedback-friendly packaging target
 

@@ -1,0 +1,38 @@
+# Changelog
+
+All notable changes to Homelab Ledger are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[SemVer](https://semver.org) (0.x while the schema and API are still settling).
+
+## [0.1.0] - 2026-06-09
+
+First versioned release. Covers roadmap phases 0–4 plus public-packaging groundwork.
+
+### Added
+
+- Host/service inventory with criticality, runbooks, rollback plans, and parent/child devices
+- HTTP/HTTPS, TCP, and SMTP health checks with TLS validation and cert-expiry reporting, on a configurable scheduler
+- Pluggable check-kind registry (`registerCheckKind`) — see `docs/extending-checks.md`
+- Automatic incident open/resolve lifecycle from check results
+- Backup policies, recovery points with freshness windows, restore-order planning, and risk radar
+- Read-only Proxmox VE / Proxmox Backup Server connector: workloads, storage, backup jobs, snapshot artifacts, backup freshness by tier
+- Scheduled PBS backup-artifact sync (`BACKUP_SYNC_INTERVAL_MS`)
+- Read-only pfSense connector (pfREST) for system, gateway, and interface metrics
+- Live Proxmox node metrics view (CPU/memory/network/load RRD series)
+- Dependency map: service-to-service dependencies, blast radius, host impact, SVG graph, starter-pack suggestions
+- Delete confirmations that spell out dependency and link impact
+- CSV inventory import with preview-first flow, CSV template, JSON export
+- Example homelab dataset (`examples/example-homelab.csv`)
+- Network discovery scan with candidate review/import
+- Proxy/DNS route planning with Caddyfile and DNS plan generation plus live DNS verification
+- Dashboard command plan, operator brief, risk radar, and data-quality panels
+- Docker multi-stage image, Docker Compose quickstart, systemd/LXC deployment docs
+- Reverse-proxy auth guide (`docs/reverse-proxy-auth.md`)
+- Audit log of mutating API requests with `Remote-User` attribution
+- Issue templates, CONTRIBUTING.md, CODE_OF_CONDUCT.md, security disclosure policy
+- CI: tests, typecheck, build, and Docker image build + container smoke test
+
+### Fixed
+
+- Docker build was missing the `@homelab-ledger/shared` workspace (package.json
+  and built dist), which broke image builds since the shared package was introduced
