@@ -4,7 +4,7 @@ All notable changes to Homelab Ledger are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x while the schema and API are still settling).
 
-## [Unreleased]
+## [0.2.0] - 2026-06-11
 
 ### Changed
 

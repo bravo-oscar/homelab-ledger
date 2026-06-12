@@ -1,6 +1,6 @@
 {
   "name": "@homelab-ledger/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@homelab-ledger/shared": "^0.1.0",
+    "@homelab-ledger/shared": "^0.2.0",
     "@vitejs/plugin-react": "^4.3.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
