@@ -3,6 +3,7 @@ import https from 'node:https';
 import net from 'node:net';
 import pLimit from 'p-limit';
 import { db } from './db.js';
+import { dispatchNotification } from './lib/notifications.js';
 
 type CheckRow = { id: number; service_id: number; kind: string; target: string; service_name: string; tls_mode: string; desired_hostname?: string };
 type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
@@ -175,27 +176,100 @@ function checkSocket(target: string): Promise<{ message: string }> {
   });
 }
 
+// Number of days before TLS cert expiry at which HTTP checks degrade.
+function certExpiryWarnDays() {
+  const parsed = Number(process.env.CERT_EXPIRY_WARN_DAYS ?? 14);
+  if (!Number.isFinite(parsed) || parsed < 0) return 14;
+  return parsed;
+}
+
+export function certExpiryDays(validTo: string, now = Date.now()): number | null {
+  const expiresAt = Date.parse(validTo);
+  if (Number.isNaN(expiresAt)) return null;
+  return Math.floor((expiresAt - now) / 86_400_000);
+}
+
+// Oldest open incident on any service this one transitively depends on. If a
+// root-cause incident exists upstream, the new downstream incident links to it
+// and stays out of notifications — one failure, one alert.
+function findRootIncident(serviceId: number): { id: number; service_name: string } | undefined {
+  return db.prepare(`
+    WITH RECURSIVE upstream(id, depth, path) AS (
+      SELECT depends_on_service_id, 1, printf('%d', depends_on_service_id)
+      FROM dependencies WHERE service_id = ?
+      UNION ALL
+      SELECT dependencies.depends_on_service_id, upstream.depth + 1, upstream.path || ',' || dependencies.depends_on_service_id
+      FROM dependencies
+      JOIN upstream ON dependencies.service_id = upstream.id
+      WHERE upstream.depth < 8 AND instr(upstream.path, printf('%d', dependencies.depends_on_service_id)) = 0
+    )
+    SELECT incidents.id, services.name AS service_name
+    FROM incidents
+    JOIN upstream ON upstream.id = incidents.service_id
+    JOIN services ON services.id = incidents.service_id
+    WHERE incidents.status = 'open'
+    ORDER BY incidents.opened_at ASC, incidents.id ASC
+    LIMIT 1
+  `).get(serviceId) as { id: number; service_name: string } | undefined;
+}
+
+function downstreamServiceCount(serviceId: number): number {
+  const row = db.prepare(`
+    WITH RECURSIVE impact(dependent_id, depth, path) AS (
+      SELECT service_id, 1, printf('%d', service_id)
+      FROM dependencies WHERE depends_on_service_id = ?
+      UNION ALL
+      SELECT dependencies.service_id, impact.depth + 1, impact.path || ',' || dependencies.service_id
+      FROM dependencies
+      JOIN impact ON dependencies.depends_on_service_id = impact.dependent_id
+      WHERE impact.depth < 8 AND instr(impact.path, printf('%d', dependencies.service_id)) = 0
+    )
+    SELECT COUNT(DISTINCT dependent_id) AS count FROM impact
+  `).get(serviceId) as { count: number };
+  return row.count;
+}
+
 function recordIncidentState(serviceId: number, serviceName: string, status: string, message: string) {
-  const findOpenIncident = db.prepare("SELECT id FROM incidents WHERE service_id = ? AND status = 'open' LIMIT 1");
+  const findOpenIncident = db.prepare("SELECT id, root_incident_id FROM incidents WHERE service_id = ? AND status = 'open' LIMIT 1");
   const openIncident = db.prepare(`
-    INSERT INTO incidents (service_id, title, severity, status, notes)
-    VALUES (?, ?, ?, 'open', ?)
+    INSERT INTO incidents (service_id, title, severity, status, notes, root_incident_id)
+    VALUES (?, ?, ?, 'open', ?, ?)
   `);
   const resolveIncident = db.prepare(`
     UPDATE incidents
     SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP, notes = notes || ?
     WHERE id = ?
   `);
-  const existing = findOpenIncident.get(serviceId) as { id: number } | undefined;
+  const existing = findOpenIncident.get(serviceId) as { id: number; root_incident_id: number | null } | undefined;
 
   if (status === 'healthy') {
-    if (existing) resolveIncident.run(`\nResolved automatically after healthy check: ${message}`, existing.id);
+    if (existing) {
+      resolveIncident.run(`\nResolved automatically after healthy check: ${message}`, existing.id);
+      // Downstream incidents were silent on open, so they stay silent on resolve.
+      if (existing.root_incident_id === null) {
+        dispatchNotification({ severity: 'info', title: `${serviceName} recovered`, detail: message, source: 'incidents' });
+      }
+    }
     return;
   }
 
   if (!existing) {
     const severity = status === 'down' ? 'critical' : 'warning';
-    openIncident.run(serviceId, `${serviceName} is ${status}`, severity, `Opened automatically from health check: ${message}`);
+    const root = findRootIncident(serviceId);
+    if (root) {
+      openIncident.run(serviceId, `${serviceName} is ${status}`, severity,
+        `Opened automatically from health check: ${message}\nSuppressed: downstream of "${root.service_name}" (incident #${root.id}).`, root.id);
+      return;
+    }
+    const blast = downstreamServiceCount(serviceId);
+    const blastNote = blast > 0 ? ` · ${blast} dependent service${blast === 1 ? '' : 's'} may be impacted.` : '';
+    openIncident.run(serviceId, `${serviceName} is ${status}`, severity, `Opened automatically from health check: ${message}${blastNote}`, null);
+    dispatchNotification({
+      severity: status === 'down' ? 'critical' : 'warning',
+      title: `${serviceName} is ${status}`,
+      detail: `${message}${blastNote}`,
+      source: 'incidents'
+    });
   }
 }
 
@@ -248,8 +322,11 @@ registerCheckKind('http', async (check) => {
   const reachable = response.statusCode >= 200 && response.statusCode < 400;
   const secure = response.protocol === 'https' && response.tlsValid === true;
   const expectedSelfSigned = response.tlsValid === false && check.tls_mode === 'upstream_self_signed' && !isRouteCheck(check.target, check.desired_hostname);
-  const status = reachable && (secure || expectedSelfSigned) ? 'healthy' : reachable ? 'degraded' : 'down';
-  const expiryNote = response.certExpires ? ` · CERT_EXPIRES=${response.certExpires}` : '';
+  const expiryDays = response.certExpires ? certExpiryDays(response.certExpires) : null;
+  const certExpiring = expiryDays !== null && expiryDays <= certExpiryWarnDays();
+  const status = !reachable ? 'down' : (secure || expectedSelfSigned) && !certExpiring ? 'healthy' : 'degraded';
+  const expiringNote = certExpiring ? ` · CERT_EXPIRING_IN_${expiryDays}D` : '';
+  const expiryNote = response.certExpires ? ` · CERT_EXPIRES=${response.certExpires}${expiringNote}` : '';
   const securityNote = response.protocol === 'http'
     ? 'INSECURE_HTTP'
     : response.tlsValid === false

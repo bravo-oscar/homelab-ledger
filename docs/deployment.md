@@ -170,17 +170,45 @@ Backups default to `/var/backups/homelab-ledger/` and include SHA256 checksums.
 
 The UI also has an `Export JSON` link for a portable inventory/check/runbook export. The SQLite backup is the authoritative restore artifact.
 
-## Optional notification scaffold
+## Notifications
 
-Homelab Ledger has a preview-only notification summary endpoint at `/api/notifications/preview`.
-It reports notification-worthy events such as down services, open incidents, stale recovery points,
-and failed backup artifacts. Delivery is intentionally not enabled yet.
+Incidents notify on open and resolve through one of four providers — generic
+webhook, ntfy, Gotify, or Discord — all plain HTTP POSTs, no extra services.
+Dependency-aware suppression keeps the noise down: when an upstream service
+already has an open incident, downstream incidents link to it and stay silent,
+so a dead Proxmox node means one alert, not twelve. Root-cause alerts include
+the number of dependent services that may be impacted.
+
+Delivery is triple-gated and off by default. To go live, set all three:
 
 ```bash
-NOTIFICATIONS_ENABLED=false
-NOTIFICATION_PROVIDER=webhook
-NOTIFICATION_WEBHOOK_URL=
-NOTIFICATIONS_DRY_RUN=true
+NOTIFICATIONS_ENABLED=true
+NOTIFICATION_PROVIDER=ntfy            # webhook | ntfy | gotify | discord
+NOTIFICATION_WEBHOOK_URL=https://ntfy.sh/your-topic
+NOTIFICATIONS_DRY_RUN=false
 ```
 
-Future delivery connectors should stay opt-in and dry-run first.
+Provider URL formats: ntfy URLs include the topic; Gotify URLs look like
+`https://gotify.host/message?token=...`; Discord takes the full webhook URL;
+`webhook` POSTs a JSON body (`severity`, `title`, `detail`, `source`,
+`occurredAt`) anywhere you point it.
+
+Use the **Send test notification** button on the Monitoring view (or
+`POST /api/notifications/test`) to verify the pipeline — with dry run on it
+reports what would happen without sending anything.
+
+## Data retention
+
+A daily sweeper prunes old check results (default 90 days) and audit log
+entries (default 365 days) so the SQLite file stops growing unbounded:
+
+```bash
+CHECK_RESULTS_RETENTION_DAYS=90
+AUDIT_LOG_RETENTION_DAYS=365   # 0 disables pruning for that table
+```
+
+## TLS certificate expiry
+
+HTTPS checks degrade (and open a warning incident) when the certificate
+expires within `CERT_EXPIRY_WARN_DAYS` (default 14). Check messages include
+`CERT_EXPIRING_IN_<n>D` so the deadline is visible at a glance.

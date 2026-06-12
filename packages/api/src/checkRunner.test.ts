@@ -81,3 +81,55 @@ describe('check kind registry', () => {
     expect(fragile?.status).toBe('down');
   });
 });
+
+describe('dependency-aware incident suppression', () => {
+  it('links downstream incidents to the upstream root cause', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('always-down-test', async () => ({ status: 'down', message: 'unreachable' }));
+
+    const upstream = db.prepare("INSERT INTO services (name) VALUES ('Proxmox')").run();
+    const downstream = db.prepare("INSERT INTO services (name) VALUES ('Wiki')").run();
+    db.prepare('INSERT INTO dependencies (service_id, depends_on_service_id, notes) VALUES (?, ?, ?)').run(downstream.lastInsertRowid, upstream.lastInsertRowid, '');
+    // Upstream check first so its incident opens before the downstream one.
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'always-down-test', 'up')").run(upstream.lastInsertRowid);
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'always-down-test', 'down')").run(downstream.lastInsertRowid);
+
+    await runner.runChecks();
+
+    const incidents = db.prepare('SELECT service_id, root_incident_id, notes FROM incidents ORDER BY id').all() as Array<{ service_id: number; root_incident_id: number | null; notes: string }>;
+    expect(incidents).toHaveLength(2);
+    const rootIncident = incidents.find(incident => incident.service_id === Number(upstream.lastInsertRowid))!;
+    const childIncident = incidents.find(incident => incident.service_id === Number(downstream.lastInsertRowid))!;
+    expect(rootIncident.root_incident_id).toBeNull();
+    expect(rootIncident.notes).toContain('1 dependent service may be impacted');
+    expect(childIncident.root_incident_id).not.toBeNull();
+    expect(childIncident.notes).toContain('Suppressed: downstream of "Proxmox"');
+  });
+
+  it('opens an unsuppressed incident when no upstream incident exists', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('always-down-test', async () => ({ status: 'down', message: 'unreachable' }));
+
+    const standalone = db.prepare("INSERT INTO services (name) VALUES ('Standalone')").run();
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'always-down-test', 'x')").run(standalone.lastInsertRowid);
+
+    await runner.runChecks();
+    const incident = db.prepare('SELECT root_incident_id FROM incidents').get() as { root_incident_id: number | null };
+    expect(incident.root_incident_id).toBeNull();
+  });
+});
+
+describe('certExpiryDays', () => {
+  it('computes whole days until expiry', async () => {
+    const { runner } = await setup();
+    const now = Date.parse('2026-06-01T00:00:00Z');
+    expect(runner.certExpiryDays('2026-06-11T00:00:00Z', now)).toBe(10);
+    expect(runner.certExpiryDays('2026-06-01T12:00:00Z', now)).toBe(0);
+    expect(runner.certExpiryDays('2026-05-01T00:00:00Z', now)).toBeLessThan(0);
+  });
+
+  it('returns null for unparseable dates', async () => {
+    const { runner } = await setup();
+    expect(runner.certExpiryDays('not-a-date')).toBeNull();
+  });
+});

@@ -7,6 +7,7 @@ import fastifyStatic from '@fastify/static';
 import { db, migrate, seed } from './db.js';
 import { startScheduledChecks } from './checkRunner.js';
 import { loggerConfig } from './lib/logger.js';
+import { startRetentionSweeper } from './lib/retention.js';
 import { recordAudit } from './lib/audit.js';
 import { registerBackupRoutes, startScheduledBackupSync } from './routes/backup.js';
 import { registerCheckRoutes } from './routes/checks.js';
@@ -88,6 +89,7 @@ async function startServer() {
   const app = await createApp();
   const scheduledChecks = startScheduledChecks();
   const scheduledBackupSync = startScheduledBackupSync();
+  const retentionSweeper = startRetentionSweeper();
 
   const port = Number(process.env.PORT ?? 4010);
   const host = process.env.HOST ?? '127.0.0.1';
@@ -95,6 +97,7 @@ async function startServer() {
     app.log.info({ signal }, 'shutting down');
     scheduledChecks?.stop();
     scheduledBackupSync?.stop();
+    retentionSweeper?.stop();
     await app.close();
     db.close();
   };

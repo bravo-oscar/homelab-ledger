@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { getCheckRunnerStatus } from '../checkRunner.js';
-import { buildNotificationPreview } from '../lib/notifications.js';
+import { buildNotificationPreview, deliverNotification, notificationConfig } from '../lib/notifications.js';
 import { getProxmoxDashboard } from '../proxmoxClient.js';
 
 export async function registerSystemRoutes(app: FastifyInstance, startedAt: number) {
@@ -38,6 +38,18 @@ export async function registerSystemRoutes(app: FastifyInstance, startedAt: numb
   `).all());
 
   app.get('/api/notifications/preview', async () => buildNotificationPreview());
+
+  // Sends one test message through the configured provider. With dry run on
+  // (the default) this only reports what WOULD happen, so it is always safe.
+  app.post('/api/notifications/test', async () => {
+    const result = await deliverNotification({
+      severity: 'info',
+      title: 'Homelab Ledger test notification',
+      detail: 'If you can read this, notification delivery works.',
+      source: 'system'
+    });
+    return { ...result, config: notificationConfig() };
+  });
 
   app.get('/api/summary', async () => {
     const hosts = db.prepare('SELECT COUNT(*) as count FROM hosts').get();

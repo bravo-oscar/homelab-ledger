@@ -11,6 +11,22 @@ All notable changes to Homelab Ledger are documented here. The format follows
 - Genericized remaining public docs/examples/defaults that referenced a specific
   lab domain, NAS brand, datastore name, or private project names.
 
+### Added
+
+- Real notification delivery on incident open/resolve: generic webhook, ntfy,
+  Gotify, and Discord providers (plain HTTP, no new dependencies), triple-gated
+  behind `NOTIFICATIONS_ENABLED`, a URL, and `NOTIFICATIONS_DRY_RUN=false`
+- `POST /api/notifications/test` and a "Send test notification" button on the
+  Monitoring view
+- Dependency-aware incident suppression: downstream incidents link to the
+  upstream root-cause incident (`root_incident_id`) and stay out of
+  notifications; root alerts include the dependent-service count
+- TLS cert-expiry warnings: HTTPS checks degrade within
+  `CERT_EXPIRY_WARN_DAYS` (default 14) with `CERT_EXPIRING_IN_<n>D` in the
+  check message
+- Daily retention sweeper for `check_results` (default 90 days) and
+  `audit_log` (default 365 days)
+
 ## [0.1.0] - 2026-06-09
 
 First versioned release. Covers roadmap phases 0–4 plus public-packaging groundwork.

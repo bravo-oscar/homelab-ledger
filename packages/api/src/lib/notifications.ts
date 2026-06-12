@@ -7,6 +7,98 @@ type NotificationEvent = {
   source: string;
 };
 
+export type OutboundNotification = {
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  detail: string;
+  source: string;
+};
+
+export type ProviderRequest = { url: string; init: RequestInit };
+
+// Build the HTTP request for each supported provider. All four are plain HTTP
+// POSTs so delivery needs no extra dependencies. The webhook URL doubles as the
+// provider endpoint: ntfy URLs include the topic, Gotify URLs include
+// /message?token=..., Discord URLs are the full webhook URL.
+export function buildProviderRequest(provider: string, url: string, notification: OutboundNotification): ProviderRequest {
+  const { severity, title, detail } = notification;
+  switch (provider) {
+    case 'ntfy':
+      return {
+        url,
+        init: {
+          method: 'POST',
+          headers: {
+            Title: title,
+            Priority: severity === 'critical' ? 'urgent' : severity === 'warning' ? 'high' : 'default',
+            Tags: severity === 'critical' ? 'rotating_light' : severity === 'warning' ? 'warning' : 'information_source'
+          },
+          body: detail
+        }
+      };
+    case 'gotify':
+      return {
+        url,
+        init: {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, message: detail, priority: severity === 'critical' ? 8 : severity === 'warning' ? 5 : 2 })
+        }
+      };
+    case 'discord':
+      return {
+        url,
+        init: {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content: `${severity === 'critical' ? '🚨' : severity === 'warning' ? '⚠️' : 'ℹ️'} **${title}**\n${detail}` })
+        }
+      };
+    default:
+      return {
+        url,
+        init: {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...notification, occurredAt: new Date().toISOString(), app: 'homelab-ledger' })
+        }
+      };
+  }
+}
+
+export type DeliveryResult = { delivered: boolean; reason: string };
+
+// Deliver a single notification, respecting the safety defaults: nothing is
+// sent unless NOTIFICATIONS_ENABLED=true, a webhook URL is set, AND
+// NOTIFICATIONS_DRY_RUN=false. Failures are reported, never thrown — a dead
+// ntfy server must not break the check runner.
+export async function deliverNotification(notification: OutboundNotification): Promise<DeliveryResult> {
+  const config = notificationConfig();
+  if (!config.enabled) return { delivered: false, reason: 'notifications disabled (NOTIFICATIONS_ENABLED!=true)' };
+  const url = process.env.NOTIFICATION_WEBHOOK_URL;
+  if (!url) return { delivered: false, reason: 'NOTIFICATION_WEBHOOK_URL is not set' };
+  if (config.dryRun) return { delivered: false, reason: 'dry run (set NOTIFICATIONS_DRY_RUN=false to send)' };
+
+  const request = buildProviderRequest(config.provider, url, notification);
+  try {
+    const response = await fetch(request.url, { ...request.init, signal: AbortSignal.timeout(8000) });
+    if (!response.ok) return { delivered: false, reason: `provider responded ${response.status} ${response.statusText}` };
+    return { delivered: true, reason: `sent via ${config.provider}` };
+  } catch (error) {
+    return { delivered: false, reason: error instanceof Error ? error.message : 'delivery failed' };
+  }
+}
+
+// Fire-and-forget wrapper for call sites inside the check runner that must
+// never await or throw on delivery problems.
+export function dispatchNotification(notification: OutboundNotification) {
+  void deliverNotification(notification).then(result => {
+    if (!result.delivered && notificationConfig().enabled && !notificationConfig().dryRun) {
+      console.error(`notification delivery failed: ${result.reason}`);
+    }
+  });
+}
+
 function count(query: string) {
   const row = db.prepare(query).get() as { count: number };
   return row.count;

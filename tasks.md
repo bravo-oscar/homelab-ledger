@@ -1,30 +1,45 @@
-# Project: Homelab Ledger Phase 5 Packaging Sprint
+# Project: Homelab Ledger Phase 6 — Sprint 1: Close the Alerting Loop
 
-Goal: Knock out the remaining Phase 5 / public-release checklist items and cut v0.1.0.
+Goal: incidents reach the operator, and one failure means one alert.
 
 ## Progress
-- [x] Step 1: Community docs (issue templates, CONTRIBUTING, CODE_OF_CONDUCT) -> Status: Done
-- [x] Step 2: Security disclosure process in SECURITY.md -> Status: Done
-- [x] Step 3: Example homelab import (`examples/example-homelab.csv`) -> Status: Done, verified via live import (6 devices, 7 services, 0 warnings)
-- [x] Step 4: Pluggable check-kind registry + `docs/extending-checks.md` -> Status: Done, 5 new tests
-- [x] Step 5: Docker build verified in CI (and fixed missing shared workspace in Dockerfile) -> Status: Done
-- [x] Step 6: README screenshot via headless Chrome -> Status: Done
-- [x] Step 7: Secret scan of full history -> Status: Done (no secrets found)
-- [x] Step 8: CHANGELOG.md + version 0.1.0 + tag -> Status: Done
-- [x] Step 9: Scrub real lab subnet from docs/profiles/tests -> Status: Done (now `192.168.1.x` placeholders; history retains old IPs, accepted as low risk)
+- [x] Step 1: Phase 6/7 plan recorded in ROADMAP.md -> Status: Done
+- [x] Step 2: Notification delivery (webhook/ntfy/Gotify/Discord) -> Status: Done
+- [x] Step 3: Dependency-aware incident suppression -> Status: Done
+- [x] Step 4: TLS cert-expiry warnings -> Status: Done
+- [x] Step 5: Retention pruning (check_results, audit_log) -> Status: Done
+- [x] Step 6: QA + live end-to-end verification -> Status: Done
 
-## Public as of 2026-06-09
-- Repo flipped to public after a final clean gitleaks pass (131 commits).
-- GitHub private vulnerability reporting, secret scanning, and push protection enabled.
-- Optional future work: built-in auth (reverse-proxy auth is the documented path), docs site.
+## Delivered
+- `deliverNotification`/`dispatchNotification` in `lib/notifications.ts`: four
+  providers via plain HTTP, triple-gated (enabled + URL + dry-run off), never
+  throws into the check runner. `POST /api/notifications/test` + UI button.
+- Migration v4 adds `incidents.root_incident_id`. New incidents whose service
+  sits downstream of an open upstream incident link to it and skip
+  notification; root alerts and resolves are the only ones delivered, and
+  carry the dependent-service count. IncidentsView shows a suppressed badge.
+- HTTPS checks degrade within `CERT_EXPIRY_WARN_DAYS` (default 14) with
+  `CERT_EXPIRING_IN_<n>D` in the message.
+- Daily retention sweeper (`lib/retention.ts`): check_results 90d,
+  audit_log 365d by default, 0 disables.
 
 ## QA
-- `npm test` (87 tests), `npm run check`, `npm run build` all pass.
-- Example CSV verified through `/api/import/preview` + `/api/import/inventory` on a live server.
-- Docker image build + `/health` smoke test now runs in CI (docker unavailable locally).
+- 101 tests pass (40 api / 61 web; 14 new), `npm run check` and build clean.
+- Live verification on a scratch DB with a local webhook receiver:
+  test endpoint delivered; failing Proxmox+Wiki (Wiki depends on Proxmox)
+  produced 2 incidents but exactly 1 critical alert with blast count;
+  healing both produced exactly 1 recovery notification. Wiki stayed
+  silent in both directions.
+
+## Next (per Bo): one big sprint for phases 2–5 of the plan
+- Heartbeat (dead-man's-switch) checks wired into backup freshness
+- Read-only Docker connector (containers as inventory + restart-loop incidents)
+- Container image update-available tracking (show, never apply)
+- Maintenance windows + incident acknowledgment, latency/uptime sparklines,
+  tags + filters, audit log viewer, warranty fields
 
 ## State/Context
 - Repo: /Users/bobaker/_DEV/homelab-ledger/homelab-ledger
 - Branch: main
-- Last update: 2026-06-09
+- Last update: 2026-06-11
 - Blockers: None.

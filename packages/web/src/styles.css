@@ -146,6 +146,7 @@ dd { margin: 3px 0 0; color: #e8ecf8; }
 @media (max-width: 850px) { .dependencyContext { grid-template-columns: 1fr; } }
 .blastHint { margin: 10px 0; padding: 11px 13px; border: 1px solid rgba(255,176,80,.32); border-radius: 14px; background: rgba(60,38,10,.4); color: #ffd9a8; font-weight: 500; }
 .blastHint strong { color: #ffb454; }
+.suppressedBadge { color: #8fd4a8; }
 .restoreOrder { margin: 12px 0; border: 1px solid rgba(255,255,255,.1); border-radius: 16px; background: rgba(3,8,20,.42); padding: 12px; }
 .restoreSteps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
 .restoreSteps li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; }

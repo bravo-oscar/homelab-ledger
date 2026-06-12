@@ -105,3 +105,47 @@ Exit criteria:
 - Repo passes a privacy/security review before visibility changes
 
 See `docs/public-release-plan.md`.
+
+## Phase 6: Close the Alerting Loop
+
+Goal: incidents reach the operator, and one failure means one alert.
+
+Features:
+
+- Real notification delivery: generic webhook, ntfy, Gotify, Discord (no new deps)
+- Notify only on incident open/resolve, honoring `NOTIFICATIONS_DRY_RUN`
+- Dependency-aware suppression: downstream incidents link to the root-cause
+  incident and stay quiet; the root alert carries the blast count
+- TLS cert-expiry warnings (degrade checks inside the warning window)
+- Retention pruning for check results and audit log
+
+Exit criteria:
+
+- A down service produces exactly one notification on a real provider
+- Killing an upstream service yields one root alert, not N
+- check_results stops growing unbounded
+
+## Phase 7: Self-Reporting Operations
+
+Goal: jobs and workloads report themselves; the ledger sees everything that runs.
+
+Features:
+
+- Heartbeat (dead-man's-switch) checks: per-check ping URL, grace period,
+  silence opens an incident; backup jobs update their own freshness
+- Read-only Docker connector: containers as inventory, restart-loop incidents
+- "Update available" tracking for container images (show, never apply)
+- Maintenance windows and incident acknowledgment
+- Check latency/uptime sparklines, tags + filters, audit log viewer,
+  optional warranty/purchase fields with expiry reminders
+
+Exit criteria:
+
+- A cron/backup job can prove liveness with one curl line
+- Docker containers appear in inventory without manual entry
+- Planned downtime produces zero alerts
+
+Parked for later: family-facing status page, YAML config-as-code round-trip,
+IPAM-lite (subnets/VLANs fed by discovery). Deliberately out of scope:
+multi-user/SSO, on-call rotations, Postgres, auto-applying updates, any write
+operation against infrastructure.

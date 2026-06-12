@@ -1,7 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, NotificationPreview, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, NotificationPreview, NotificationTestResult, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
@@ -61,6 +61,7 @@ function App() {
   const [blastRadius, setBlastRadius] = useState<BlastRadius[]>([]);
   const [proxmox, setProxmox] = useState<ProxmoxDashboard | null>(null);
   const [notificationPreview, setNotificationPreview] = useState<NotificationPreview | null>(null);
+  const [notificationTestResult, setNotificationTestResult] = useState<string | null>(null);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
@@ -135,6 +136,15 @@ function App() {
     setBusy('notifications-preview'); setError(null);
     try { setNotificationPreview(await jsonFetch<NotificationPreview>('/api/notifications/preview')); }
     catch (err) { setError(err instanceof Error ? err.message : 'Failed to load notification preview'); }
+    finally { setBusy(null); }
+  }
+
+  async function sendTestNotification() {
+    setBusy('notifications-test'); setError(null); setNotificationTestResult(null);
+    try {
+      const result = await jsonFetch<NotificationTestResult>('/api/notifications/test', { method: 'POST' });
+      setNotificationTestResult(result.delivered ? `Delivered: ${result.reason}` : `Not delivered: ${result.reason}`);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to send test notification'); }
     finally { setBusy(null); }
   }
 
@@ -625,7 +635,7 @@ function App() {
 
     {activeView === 'proxy' && <ProxyDnsView proxyDomain={proxyDomain} caddyTargetIp={caddyTargetIp} proxyOnlyNeedsWork={proxyOnlyNeedsWork} busy={busy} copyStatus={copyStatus} caddyPlan={caddyPlan} dnsPlan={dnsPlan} dnsResults={dnsResults} proxyPlanItems={proxyPlanItems} plainHttpCount={services.filter(service => service.url?.startsWith('http://')).length} adminControls={adminControls} onProxyDomainChange={setProxyDomain} onCaddyTargetIpChange={(value) => { setCaddyTargetIp(value); setDnsResults([]); }} onProxyOnlyNeedsWorkChange={setProxyOnlyNeedsWork} onCopyCaddyfile={() => void copyText('Caddyfile', caddyPlan)} onCopyDnsPlan={() => void copyText('DNS plan', dnsPlan)} onVerifyDns={() => void verifyDnsPlan()} onShowService={showService} onEditService={editService} />}
 
-    {activeView === 'monitoring' && <MonitoringView adminControls={adminControls} services={services} checks={checks} checkForm={checkForm} editingCheckId={editingCheckId} busy={busy} notificationPreview={notificationPreview} onCheckFormChange={setCheckForm} onSaveCheck={saveCheck} onCancelCheckEdit={cancelCheckEdit} onSyncChecks={syncChecks} onEditCheck={editCheck} onToggleCheck={(checkId) => void toggleCheck(checkId)} onDeleteCheck={(checkId) => void deleteCheck(checkId)} onRefreshNotifications={() => void loadNotificationPreview()} />}
+    {activeView === 'monitoring' && <MonitoringView adminControls={adminControls} services={services} checks={checks} checkForm={checkForm} editingCheckId={editingCheckId} busy={busy} notificationPreview={notificationPreview} onCheckFormChange={setCheckForm} onSaveCheck={saveCheck} onCancelCheckEdit={cancelCheckEdit} onSyncChecks={syncChecks} onEditCheck={editCheck} onToggleCheck={(checkId) => void toggleCheck(checkId)} onDeleteCheck={(checkId) => void deleteCheck(checkId)} onRefreshNotifications={() => void loadNotificationPreview()} notificationTestBusy={busy === 'notifications-test'} notificationTestResult={notificationTestResult} onSendTestNotification={() => void sendTestNotification()} />}
 
 
     {activeView === 'discovery' && adminControls && <DiscoveryView candidates={candidates} hosts={hosts} scanForm={scanForm} candidateForm={candidateForm} busy={busy} scanElapsed={scanElapsed} scanResult={scanResult} onScanFormChange={setScanForm} onCandidateFormChange={setCandidateForm} onRunScan={runDiscoveryScan} onSaveCandidate={saveCandidate} onShowHost={showHost} onAddServiceForHost={addServiceForHost} onImportCandidate={(candidate) => void importCandidate(candidate)} onIgnoreCandidate={(candidateId) => void ignoreCandidate(candidateId)} />}

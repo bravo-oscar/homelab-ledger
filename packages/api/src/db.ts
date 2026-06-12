@@ -194,6 +194,15 @@ const migrations: Migration[] = [
 
       CREATE INDEX IF NOT EXISTS pfsense_interface_samples_name_time ON pfsense_interface_samples(name, captured_at);
     `
+  },
+  {
+    version: 4,
+    name: 'add_incident_root_cause',
+    sql: `
+      ALTER TABLE incidents ADD COLUMN root_incident_id INTEGER REFERENCES incidents(id) ON DELETE SET NULL;
+
+      CREATE INDEX IF NOT EXISTS incidents_root ON incidents(root_incident_id);
+    `
   }
 ];
 
