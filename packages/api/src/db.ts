@@ -203,6 +203,49 @@ const migrations: Migration[] = [
 
       CREATE INDEX IF NOT EXISTS incidents_root ON incidents(root_incident_id);
     `
+  },
+  {
+    version: 5,
+    name: 'heartbeats_docker_maintenance_qol',
+    sql: `
+      ALTER TABLE checks ADD COLUMN last_ping_at TEXT;
+      ALTER TABLE incidents ADD COLUMN acknowledged_at TEXT;
+      ALTER TABLE services ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+      ALTER TABLE hosts ADD COLUMN tags TEXT NOT NULL DEFAULT '';
+      ALTER TABLE hosts ADD COLUMN purchase_date TEXT;
+      ALTER TABLE hosts ADD COLUMN warranty_expires_at TEXT;
+
+      CREATE TABLE IF NOT EXISTS maintenance_windows (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER REFERENCES services(id) ON DELETE CASCADE,
+        label TEXT NOT NULL DEFAULT '',
+        starts_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        ends_at TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS maintenance_windows_active ON maintenance_windows(ends_at);
+
+      CREATE TABLE IF NOT EXISTS docker_containers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_label TEXT NOT NULL,
+        container_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        image TEXT NOT NULL DEFAULT '',
+        image_digest TEXT,
+        state TEXT NOT NULL DEFAULT 'unknown',
+        status TEXT NOT NULL DEFAULT '',
+        restart_count INTEGER NOT NULL DEFAULT 0,
+        update_available INTEGER NOT NULL DEFAULT 0,
+        remote_digest TEXT,
+        update_checked_at TEXT,
+        first_seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(host_label, container_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS docker_containers_host ON docker_containers(host_label, name);
+    `
   }
 ];
 

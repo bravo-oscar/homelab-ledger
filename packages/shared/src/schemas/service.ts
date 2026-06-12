@@ -19,6 +19,7 @@ export const serviceInputSchema = z.object({
   target_scheme: z.string().trim().default(''),
   target_host: z.string().trim().default(''),
   target_port: z.number().int().nullable().optional(),
+  tags: z.string().trim().default(''),
   notes: z.string().trim().default('')
 });
 

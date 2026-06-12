@@ -12,6 +12,7 @@ import { recordAudit } from './lib/audit.js';
 import { registerBackupRoutes, startScheduledBackupSync } from './routes/backup.js';
 import { registerCheckRoutes } from './routes/checks.js';
 import { registerDiscoveryRoutes } from './routes/discovery.js';
+import { registerDockerRoutes, startScheduledDockerSync } from './routes/docker.js';
 import { registerDnsRoutes } from './routes/dns.js';
 import { registerHostRoutes } from './routes/hosts.js';
 import { registerImportExportRoutes } from './routes/importExport.js';
@@ -38,6 +39,9 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
     const method = request.method.toUpperCase();
     if (!['POST', 'PUT', 'DELETE'].includes(method)) return;
     if (request.url.startsWith('/api/import/preview') || request.url.startsWith('/api/dns/verify')) return;
+    // Heartbeat pings arrive every few minutes from cron jobs; auditing them
+    // would drown the log in noise.
+    if (request.url.startsWith('/api/ping/')) return;
 
     try {
       recordAudit({
@@ -67,6 +71,7 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
   await registerIncidentsRoutes(app);
   await registerCheckRoutes(app);
   await registerDiscoveryRoutes(app);
+  await registerDockerRoutes(app);
   await registerMetricsRoutes(app);
 
   const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -90,6 +95,7 @@ async function startServer() {
   const scheduledChecks = startScheduledChecks();
   const scheduledBackupSync = startScheduledBackupSync();
   const retentionSweeper = startRetentionSweeper();
+  const dockerSync = startScheduledDockerSync();
 
   const port = Number(process.env.PORT ?? 4010);
   const host = process.env.HOST ?? '127.0.0.1';
@@ -98,6 +104,7 @@ async function startServer() {
     scheduledChecks?.stop();
     scheduledBackupSync?.stop();
     retentionSweeper?.stop();
+    dockerSync?.stop();
     await app.close();
     db.close();
   };

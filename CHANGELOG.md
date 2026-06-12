@@ -26,6 +26,22 @@ All notable changes to Homelab Ledger are documented here. The format follows
   check message
 - Daily retention sweeper for `check_results` (default 90 days) and
   `audit_log` (default 365 days)
+- Heartbeat (dead-man's-switch) checks: generated ping URLs, expected-window
+  evaluation, `unknown` until first ping, critical incident when overdue —
+  one `curl` line proves a backup/cron job ran
+- Read-only Docker connector (`DOCKER_HOSTS`): containers as a first-class
+  view with states and restart counts; restart-looping containers open
+  auto-resolving incidents
+- Container image update tracking: daily registry digest comparison
+  (Docker Hub, ghcr.io, generic v2) with "update available" badges —
+  show, never apply
+- Maintenance windows (per-service or global) that silence notifications
+  during planned work, plus incident acknowledgment
+- Check uptime % (last 50 runs) and latency sparklines on the Monitoring view
+- Tags on devices and services, searchable from the inventory filter
+- Optional purchase-date/warranty fields on devices with a 60-day expiry
+  reminder in the notification preview
+- Audit log viewer (admin)
 
 ## [0.1.0] - 2026-06-09
 

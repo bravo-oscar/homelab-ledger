@@ -1,8 +1,10 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { ActiveView, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, Incident, NotificationPreview, NotificationTestResult, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
+import type { ActiveView, AuditEntry, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DependencyStarterPackResult, DiscoveryCandidate, DiscoveryScanResult, DnsVerifyResult, DockerContainersResponse, Host, ImportPreview, Incident, MaintenanceWindow, NotificationPreview, NotificationTestResult, PfsenseDashboard, ProxmoxDashboard, ProxmoxMetrics, RecoveryPoint, Service, Summary } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
+import { AuditLogView } from './components/AuditLogView.js';
+import { ContainersView } from './components/ContainersView.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
 import { AppHeader } from './components/AppHeader.js';
@@ -62,6 +64,9 @@ function App() {
   const [proxmox, setProxmox] = useState<ProxmoxDashboard | null>(null);
   const [notificationPreview, setNotificationPreview] = useState<NotificationPreview | null>(null);
   const [notificationTestResult, setNotificationTestResult] = useState<string | null>(null);
+  const [docker, setDocker] = useState<DockerContainersResponse | null>(null);
+  const [maintenanceWindows, setMaintenanceWindows] = useState<MaintenanceWindow[]>([]);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
   const [hostForm, setHostForm] = useState(emptyHost);
   const [serviceForm, setServiceForm] = useState(emptyService);
@@ -113,10 +118,10 @@ function App() {
   async function load() {
     setError(null);
     try {
-      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, backupArtifactData, blastData, proxmoxData, notificationData] = await Promise.all([
-        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BackupArtifact[]>('/api/backup-artifacts'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard'), jsonFetch<NotificationPreview>('/api/notifications/preview')
+      const [summaryData, hostsData, servicesData, incidentsData, checksData, candidatesData, dependenciesData, recoveryData, backupArtifactData, blastData, proxmoxData, notificationData, maintenanceData, dockerData] = await Promise.all([
+        jsonFetch<Summary>('/api/summary'), jsonFetch<Host[]>('/api/hosts'), jsonFetch<Service[]>('/api/services'), jsonFetch<Incident[]>('/api/incidents'), jsonFetch<Check[]>('/api/checks'), jsonFetch<DiscoveryCandidate[]>('/api/discovery/candidates'), jsonFetch<Dependency[]>('/api/dependencies'), jsonFetch<RecoveryPoint[]>('/api/recovery-points'), jsonFetch<BackupArtifact[]>('/api/backup-artifacts'), jsonFetch<BlastRadius[]>('/api/dependencies/blast-radius'), jsonFetch<ProxmoxDashboard>('/api/proxmox/dashboard'), jsonFetch<NotificationPreview>('/api/notifications/preview'), jsonFetch<MaintenanceWindow[]>('/api/maintenance-windows'), jsonFetch<DockerContainersResponse>('/api/docker/containers')
       ]);
-      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBackupArtifacts(backupArtifactData); setBlastRadius(blastData); setProxmox(proxmoxData); setNotificationPreview(notificationData);
+      setSummary(summaryData); setHosts(hostsData); setServices(servicesData); setIncidents(incidentsData); setChecks(checksData); setCandidates(candidatesData); setDependencies(dependenciesData); setRecoveryPoints(recoveryData); setBackupArtifacts(backupArtifactData); setBlastRadius(blastData); setProxmox(proxmoxData); setNotificationPreview(notificationData); setMaintenanceWindows(maintenanceData); setDocker(dockerData);
     } catch (err) { setError(err instanceof Error ? err.message : 'Failed to load dashboard'); }
   }
 
@@ -305,6 +310,46 @@ function App() {
   }
 
   async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
+
+  async function acknowledgeIncident(id: number) {
+    setBusy(`incident-ack-${id}`); setError(null);
+    try { await jsonFetch(`/api/incidents/${id}/acknowledge`, { method: 'POST' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to acknowledge incident'); }
+    finally { setBusy(null); }
+  }
+
+  async function createMaintenanceWindow(window: { service_id: number | null; label: string; duration_minutes: number }) {
+    setBusy('maintenance-create'); setError(null);
+    try { await jsonFetch('/api/maintenance-windows', { method: 'POST', body: JSON.stringify(window) }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to create maintenance window'); }
+    finally { setBusy(null); }
+  }
+
+  async function deleteMaintenanceWindow(id: number) {
+    setBusy(`maintenance-${id}`); setError(null);
+    try { await jsonFetch(`/api/maintenance-windows/${id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to delete maintenance window'); }
+    finally { setBusy(null); }
+  }
+
+  async function syncDocker() {
+    setBusy('docker-sync'); setError(null); setOpsMessage(null);
+    try {
+      const result = await jsonFetch<{ configured: boolean; errors: string[] }>('/api/docker/sync', { method: 'POST' });
+      setOpsMessage(result.configured ? (result.errors.length ? `Docker sync finished with warnings: ${result.errors.join('; ')}` : 'Docker sync finished.') : 'Docker connector is not configured (set DOCKER_HOSTS).');
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to sync Docker hosts'); }
+    finally { setBusy(null); }
+  }
+
+  async function loadAudit() {
+    setBusy('audit'); setError(null);
+    try { setAuditEntries(await jsonFetch<AuditEntry[]>('/api/audit-log')); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to load audit log'); }
+    finally { setBusy(null); }
+  }
+
+  useEffect(() => { if (activeView === 'audit') void loadAudit(); }, [activeView]);
 
 
   async function saveCheck(event: FormEvent) {
@@ -653,7 +698,12 @@ function App() {
 
     {activeView === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} selectedServiceId={selectedServiceId} dependencyForm={dependencyForm} busy={busy} starterPackResult={starterPackResult} onDependencyFormChange={setDependencyForm} onSaveDependency={saveDependency} onShowService={showService} onDeleteDependency={(dependencyId) => void deleteDependency(dependencyId)} onPreviewStarterPack={() => void previewDependencyStarterPack()} onApplyStarterPack={() => void applyDependencyStarterPack()} />}
 
-    {activeView === 'incidents' && <IncidentsView incidents={incidents} visibleIncidents={visibleIncidents} incidentFilter={incidentFilter} adminControls={adminControls} blastRadius={blastRadius} onIncidentFilterChange={setIncidentFilter} onResolveIncident={(incidentId) => void resolveIncident(incidentId)} />}
+    {activeView === 'incidents' && <IncidentsView incidents={incidents} visibleIncidents={visibleIncidents} incidentFilter={incidentFilter} adminControls={adminControls} blastRadius={blastRadius} services={services} maintenanceWindows={maintenanceWindows} busy={busy} onIncidentFilterChange={setIncidentFilter} onResolveIncident={(incidentId) => void resolveIncident(incidentId)} onAcknowledgeIncident={(incidentId) => void acknowledgeIncident(incidentId)} onCreateMaintenanceWindow={(window) => void createMaintenanceWindow(window)} onDeleteMaintenanceWindow={(windowId) => void deleteMaintenanceWindow(windowId)} />}
+
+    {activeView === 'containers' && <ContainersView docker={docker} busy={busy} onSync={() => void syncDocker()} />}
+
+    {activeView === 'audit' && adminControls && <AuditLogView entries={auditEntries} busy={busy} onRefresh={() => void loadAudit()} />}
+    {activeView === 'audit' && !adminControls && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}
   </main>;
 }
 

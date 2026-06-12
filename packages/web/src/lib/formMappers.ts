@@ -14,6 +14,9 @@ export function hostToForm(host: Host): HostForm {
     environment: host.environment ?? 'homelab',
     criticality: host.criticality ?? 'normal',
     parent_host_id: host.parent_host_id ? String(host.parent_host_id) : '',
+    tags: host.tags ?? '',
+    purchase_date: host.purchase_date ?? '',
+    warranty_expires_at: host.warranty_expires_at ?? '',
     notes: host.notes ?? ''
   };
 }
@@ -38,6 +41,7 @@ export function serviceToForm(service: Service): ServiceForm {
     target_scheme: service.target_scheme ?? '',
     target_host: service.target_host ?? '',
     target_port: service.target_port ? String(service.target_port) : '',
+    tags: service.tags ?? '',
     notes: service.notes ?? ''
   };
 }

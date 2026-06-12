@@ -11,7 +11,7 @@ export type InventoryFilters = {
 export function filterServices(services: Service[], filters: InventoryFilters): Service[] {
   const query = filters.search.toLowerCase();
   return services.filter(service => {
-    const haystack = [service.name, service.host_name, service.kind, service.url, service.desired_hostname, service.exposure, service.proxy_mode, service.tls_mode, service.notes, service.backup_policy, service.backup_method, service.snapshot_policy, service.rollback_plan, service.runbook].join(' ').toLowerCase();
+    const haystack = [service.name, service.host_name, service.kind, service.url, service.desired_hostname, service.exposure, service.proxy_mode, service.tls_mode, service.notes, service.backup_policy, service.backup_method, service.snapshot_policy, service.rollback_plan, service.runbook, service.tags].join(' ').toLowerCase();
     const matchesSearch = haystack.includes(query);
     const matchesStatus = filters.statusFilter === 'all' || service.status === filters.statusFilter;
     const matchesCriticality = filters.criticalityFilter === 'all' || service.criticality === filters.criticalityFilter || (filters.criticalityFilter === 'high-critical' && ['high', 'critical'].includes(service.criticality));
@@ -24,7 +24,7 @@ export function filterHosts(hosts: Host[], services: Service[], filters: Invento
   const query = filters.search.toLowerCase();
   return hosts.filter(host => {
     const linked = services.filter(service => service.host_id === host.id);
-    const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, ...linked.map(service => service.name)].join(' ').toLowerCase();
+    const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, host.tags, ...linked.map(service => service.name)].join(' ').toLowerCase();
     const matchesSelected = filters.selectedHostId === null || host.id === filters.selectedHostId;
     return matchesSelected && haystack.includes(query);
   });

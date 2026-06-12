@@ -119,6 +119,68 @@ describe('dependency-aware incident suppression', () => {
   });
 });
 
+describe('heartbeat checks', () => {
+  it('reports unknown before the first ping and opens no incident', async () => {
+    const { runner, db } = await setup();
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Backup Job')").run();
+    db.prepare("INSERT INTO checks (service_id, kind, target, interval_seconds) VALUES (?, 'heartbeat', 'hb_token', 3600)").run(service.lastInsertRowid);
+
+    const { results } = await runner.runChecks();
+    expect(results[0].status).toBe('unknown');
+    expect((db.prepare('SELECT COUNT(*) AS count FROM incidents').get() as { count: number }).count).toBe(0);
+    const row = db.prepare('SELECT status FROM services WHERE id = ?').get(service.lastInsertRowid) as { status: string };
+    expect(row.status).toBe('unknown');
+  });
+
+  it('is healthy within the window and down when overdue', async () => {
+    const { runner } = await setup();
+    const now = Date.parse('2026-06-11T12:00:00Z');
+    const recent = new Date(now - 60_000).toISOString();
+    const stale = new Date(now - 7_200_000).toISOString();
+    expect(runner.heartbeatStatus(recent, 3600, now).status).toBe('healthy');
+    expect(runner.heartbeatStatus(stale, 3600, now).status).toBe('down');
+    expect(runner.heartbeatStatus(stale, 3600, now).message).toContain('overdue');
+  });
+
+  it('flips down via runChecks when the last ping is too old, and opens an incident', async () => {
+    const { runner, db } = await setup();
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Nightly Backup')").run();
+    const staleIso = new Date(Date.now() - 10_000_000).toISOString();
+    db.prepare("INSERT INTO checks (service_id, kind, target, interval_seconds, last_ping_at) VALUES (?, 'heartbeat', 'hb_token2', 3600, ?)").run(service.lastInsertRowid, staleIso);
+
+    await runner.runChecks();
+    const incident = db.prepare('SELECT title, severity FROM incidents').get() as { title: string; severity: string };
+    expect(incident.title).toBe('Nightly Backup is down');
+    expect(incident.severity).toBe('critical');
+  });
+});
+
+describe('maintenance windows', () => {
+  it('annotates incidents opened during a window as suppressed', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('always-down-test', async () => ({ status: 'down', message: 'unreachable' }));
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Patching Target')").run();
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'always-down-test', 'x')").run(service.lastInsertRowid);
+    db.prepare("INSERT INTO maintenance_windows (service_id, label, starts_at, ends_at) VALUES (?, 'patching', datetime('now', '-5 minutes'), datetime('now', '+55 minutes'))").run(service.lastInsertRowid);
+
+    await runner.runChecks();
+    const incident = db.prepare('SELECT notes FROM incidents').get() as { notes: string };
+    expect(incident.notes).toContain('Maintenance window active: notification suppressed');
+  });
+
+  it('does not annotate when the window has expired', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('always-down-test', async () => ({ status: 'down', message: 'unreachable' }));
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Past Window')").run();
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'always-down-test', 'x')").run(service.lastInsertRowid);
+    db.prepare("INSERT INTO maintenance_windows (service_id, label, starts_at, ends_at) VALUES (?, 'done', datetime('now', '-2 hours'), datetime('now', '-1 hour'))").run(service.lastInsertRowid);
+
+    await runner.runChecks();
+    const incident = db.prepare('SELECT notes FROM incidents').get() as { notes: string };
+    expect(incident.notes).not.toContain('Maintenance window');
+  });
+});
+
 describe('certExpiryDays', () => {
   it('computes whole days until expiry', async () => {
     const { runner } = await setup();

@@ -33,8 +33,8 @@ export async function registerServiceRoutes(app: FastifyInstance) {
     const name = body.name;
     const url = body.url || null;
     const result = db.prepare(`
-      INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, desired_hostname, exposure, proxy_mode, tls_mode, target_scheme, target_host, target_port, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO services (host_id, name, kind, url, port, criticality, backup_policy, backup_method, snapshot_policy, rollback_plan, runbook, desired_hostname, exposure, proxy_mode, tls_mode, target_scheme, target_host, target_port, tags, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       body.host_id || null,
       name,
@@ -54,6 +54,7 @@ export async function registerServiceRoutes(app: FastifyInstance) {
       body.target_scheme?.trim() || '',
       body.target_host?.trim() || '',
       body.target_port || null,
+      body.tags?.trim() || '',
       body.notes?.trim() || ''
     );
 
@@ -74,7 +75,7 @@ export async function registerServiceRoutes(app: FastifyInstance) {
     const name = body.name;
     db.prepare(`
       UPDATE services
-      SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, backup_method = ?, snapshot_policy = ?, rollback_plan = ?, runbook = ?, desired_hostname = ?, exposure = ?, proxy_mode = ?, tls_mode = ?, target_scheme = ?, target_host = ?, target_port = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+      SET host_id = ?, name = ?, kind = ?, url = ?, port = ?, criticality = ?, backup_policy = ?, backup_method = ?, snapshot_policy = ?, rollback_plan = ?, runbook = ?, desired_hostname = ?, exposure = ?, proxy_mode = ?, tls_mode = ?, target_scheme = ?, target_host = ?, target_port = ?, tags = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
       body.host_id || null,
@@ -95,6 +96,7 @@ export async function registerServiceRoutes(app: FastifyInstance) {
       body.target_scheme?.trim() || '',
       body.target_host?.trim() || '',
       body.target_port || null,
+      body.tags?.trim() || '',
       body.notes?.trim() || '',
       id
     );

@@ -11,9 +11,9 @@ type SideNavProps = {
 };
 
 const navGroups: Array<{ label: string; items: NavItem[] }> = [
-  { label: 'Overview', items: [{ view: 'dashboard', label: 'Dashboard', icon: '⌂' }, { view: 'infrastructure', label: 'Infrastructure', icon: '▣' }, { view: 'metrics', label: 'Metrics', icon: '∿' }, { view: 'review', label: 'Review Queue', icon: '◇' }, { view: 'incidents', label: 'Incidents', icon: '!' }] },
+  { label: 'Overview', items: [{ view: 'dashboard', label: 'Dashboard', icon: '⌂' }, { view: 'infrastructure', label: 'Infrastructure', icon: '▣' }, { view: 'containers', label: 'Containers', icon: '❒' }, { view: 'metrics', label: 'Metrics', icon: '∿' }, { view: 'review', label: 'Review Queue', icon: '◇' }, { view: 'incidents', label: 'Incidents', icon: '!' }] },
   { label: 'Inventory', items: [{ view: 'inventory', label: 'Devices & Services', icon: '▦' }, { view: 'admin', label: 'Add / Edit', icon: '+', admin: true }, { view: 'import', label: 'Bulk Import', icon: '⇪', admin: true }, { view: 'discovery', label: 'Discovery', icon: '⌕', admin: true }] },
-  { label: 'Operations', items: [{ view: 'monitoring', label: 'Monitoring', icon: '◉' }, { view: 'proxy', label: 'Proxy / DNS', icon: '⇥' }, { view: 'relationships', label: 'Relationships', icon: '⇄' }, { view: 'recovery', label: 'Recovery', icon: '↺' }] }
+  { label: 'Operations', items: [{ view: 'monitoring', label: 'Monitoring', icon: '◉' }, { view: 'proxy', label: 'Proxy / DNS', icon: '⇥' }, { view: 'relationships', label: 'Relationships', icon: '⇄' }, { view: 'recovery', label: 'Recovery', icon: '↺' }, { view: 'audit', label: 'Audit Log', icon: '≡', admin: true }] }
 ];
 
 export function SideNav({ activeView, adminControls, navCollapsed, onToggleCollapsed, onNavigate }: SideNavProps) {

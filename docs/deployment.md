@@ -123,6 +123,54 @@ view still works the same way.
 
 The live **Metrics** view reuses these same `PVE_API_*` tokens to pull per-node CPU/memory/network/load RRD time-series — no extra config is needed once the Proxmox connector is set.
 
+## Optional Docker connector
+
+Set `DOCKER_HOSTS` to comma-separated `label=endpoint` pairs and the Containers
+view fills itself from the Docker Engine API:
+
+```bash
+DOCKER_HOSTS=local=unix:///var/run/docker.sock,nas=tcp://192.168.1.20:2375
+DOCKER_SYNC_INTERVAL_MS=120000
+UPDATE_CHECK_INTERVAL_MS=86400000
+```
+
+The connector is read-only — it lists and inspects containers and images, and
+never starts, stops, pulls, or prunes anything. Containers stuck restarting
+(or whose restart count jumps between syncs) open warning incidents that
+auto-resolve when the container stabilizes.
+
+Once a day it also compares each running image's digest against its registry
+(Docker Hub, ghcr.io, and any standard v2 registry with anonymous pulls) and
+badges containers with updates available. Updates are shown, never applied.
+
+If the Ledger runs in Docker itself, mount the socket read-only to watch the
+local host: `-v /var/run/docker.sock:/var/run/docker.sock:ro`. For remote
+hosts, expose the Docker API on a LAN-only tcp port or use an SSH tunnel.
+
+## Heartbeat (dead-man's-switch) checks
+
+HTTP checks can't tell you whether last night's backup ran. Heartbeat checks
+invert the direction: the job pings the Ledger, and silence past the window
+opens a critical incident.
+
+Create a check with kind `heartbeat` (leave the target blank to generate a
+token; `interval_seconds` is the expected ping window). The Monitoring view
+shows the ping URL — append it to the job:
+
+```bash
+borgmatic && curl -fsS http://ledger.lan:4010/api/ping/hb_<token>
+```
+
+Size the window with slack: a nightly job should get ~90000s (25h), not 86400.
+A new heartbeat shows `unknown` until its first ping and opens no incident.
+
+## Maintenance windows
+
+Start a window from the Incidents view (admin controls) before planned work —
+per-service or global. While a window is active, incidents still open and
+resolve for the record but nothing notifies. Open incidents can also be
+acknowledged so the queue shows what's already being handled.
+
 ## Optional pfSense connector
 
 The Metrics view can also show pfSense system, gateway, and interface stats via

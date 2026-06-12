@@ -9,6 +9,9 @@ export const hostSchema = z.object({
   environment: z.string().trim().default('homelab'),
   criticality: z.string().trim().default('normal'),
   parent_host_id: z.number().int().nullable().optional(),
+  tags: z.string().trim().default(''),
+  purchase_date: z.string().trim().optional().nullable(),
+  warranty_expires_at: z.string().trim().optional().nullable(),
   notes: z.string().trim().default('')
 });
 

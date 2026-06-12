@@ -120,10 +120,15 @@ export function buildNotificationPreview() {
   const staleRecovery = count("SELECT COUNT(*) AS count FROM recovery_points WHERE julianday('now') - julianday(verified_at) > review_after_days");
   const failedBackups = count("SELECT COUNT(*) AS count FROM backup_artifacts WHERE status = 'failed'");
 
+  const updatesAvailable = count('SELECT COUNT(DISTINCT image) AS count FROM docker_containers WHERE update_available = 1');
+  const expiringWarranties = count("SELECT COUNT(*) AS count FROM hosts WHERE warranty_expires_at IS NOT NULL AND warranty_expires_at != '' AND julianday(warranty_expires_at) - julianday('now') BETWEEN 0 AND 60");
+
   if (downServices > 0) events.push({ severity: 'critical', title: `${downServices} service(s) down`, detail: 'Service status is down in inventory/check results.', source: 'services' });
   if (openIncidents > 0) events.push({ severity: 'warning', title: `${openIncidents} open incident(s)`, detail: 'Incident queue has unresolved items.', source: 'incidents' });
   if (staleRecovery > 0) events.push({ severity: 'warning', title: `${staleRecovery} stale recovery point(s)`, detail: 'Recovery proof is past its review window.', source: 'recovery' });
   if (failedBackups > 0) events.push({ severity: 'critical', title: `${failedBackups} failed backup artifact(s)`, detail: 'Backup artifacts are marked failed.', source: 'backups' });
+  if (updatesAvailable > 0) events.push({ severity: 'info', title: `${updatesAvailable} container image update(s) available`, detail: 'Registry digests differ from running containers. Review and pull on your schedule.', source: 'docker' });
+  if (expiringWarranties > 0) events.push({ severity: 'info', title: `${expiringWarranties} device ${expiringWarranties === 1 ? 'warranty' : 'warranties'} expiring within 60 days`, detail: 'Check warranty dates in inventory before they lapse.', source: 'inventory' });
   if (events.length === 0) events.push({ severity: 'info', title: 'No notification-worthy events', detail: 'No open incidents, down services, stale recovery points, or failed backup artifacts.', source: 'system' });
 
   return {

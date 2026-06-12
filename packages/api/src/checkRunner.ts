@@ -3,9 +3,10 @@ import https from 'node:https';
 import net from 'node:net';
 import pLimit from 'p-limit';
 import { db } from './db.js';
+import { inMaintenanceWindow } from './lib/maintenance.js';
 import { dispatchNotification } from './lib/notifications.js';
 
-type CheckRow = { id: number; service_id: number; kind: string; target: string; service_name: string; tls_mode: string; desired_hostname?: string };
+type CheckRow = { id: number; service_id: number; kind: string; target: string; interval_seconds: number; last_ping_at?: string | null; service_name: string; tls_mode: string; desired_hostname?: string };
 type HttpCheckResult = { statusCode: number; statusMessage: string; protocol: 'http' | 'https'; tlsValid: boolean | null; tlsError?: string; certExpires?: string };
 type ParsedSocketTarget = { host: string; port: number };
 type ScheduledChecksHandle = { stop: () => void };
@@ -246,12 +247,16 @@ function recordIncidentState(serviceId: number, serviceName: string, status: str
     if (existing) {
       resolveIncident.run(`\nResolved automatically after healthy check: ${message}`, existing.id);
       // Downstream incidents were silent on open, so they stay silent on resolve.
-      if (existing.root_incident_id === null) {
+      if (existing.root_incident_id === null && !inMaintenanceWindow(serviceId)) {
         dispatchNotification({ severity: 'info', title: `${serviceName} recovered`, detail: message, source: 'incidents' });
       }
     }
     return;
   }
+
+  // 'unknown' (unarmed heartbeats, unregistered kinds) is visible as service
+  // status but is not incident-worthy: nothing is confirmed broken yet.
+  if (status === 'unknown') return;
 
   if (!existing) {
     const severity = status === 'down' ? 'critical' : 'warning';
@@ -263,13 +268,17 @@ function recordIncidentState(serviceId: number, serviceName: string, status: str
     }
     const blast = downstreamServiceCount(serviceId);
     const blastNote = blast > 0 ? ` · ${blast} dependent service${blast === 1 ? '' : 's'} may be impacted.` : '';
-    openIncident.run(serviceId, `${serviceName} is ${status}`, severity, `Opened automatically from health check: ${message}${blastNote}`, null);
-    dispatchNotification({
-      severity: status === 'down' ? 'critical' : 'warning',
-      title: `${serviceName} is ${status}`,
-      detail: `${message}${blastNote}`,
-      source: 'incidents'
-    });
+    const maintenance = inMaintenanceWindow(serviceId);
+    const maintenanceNote = maintenance ? '\nMaintenance window active: notification suppressed.' : '';
+    openIncident.run(serviceId, `${serviceName} is ${status}`, severity, `Opened automatically from health check: ${message}${blastNote}${maintenanceNote}`, null);
+    if (!maintenance) {
+      dispatchNotification({
+        severity: status === 'down' ? 'critical' : 'warning',
+        title: `${serviceName} is ${status}`,
+        detail: `${message}${blastNote}`,
+        source: 'incidents'
+      });
+    }
   }
 }
 
@@ -344,6 +353,20 @@ registerCheckKind('smtp', async (check) => {
   const response = await checkSocket(check.target);
   return { status: 'healthy', message: response.message.replace('TCP', 'SMTP') };
 });
+
+// Dead-man's-switch evaluation: the job pings us, silence is the failure.
+// interval_seconds is the expected ping window; size it with slack for the
+// job's own schedule (hourly cron → 3900-4500s, not 3600s).
+export function heartbeatStatus(lastPingAt: string | null | undefined, windowSeconds: number, now = Date.now()): CheckOutcome {
+  if (!lastPingAt) return { status: 'unknown', message: 'No ping received yet — send one to the ping URL to arm this check.' };
+  const pingedAt = Date.parse(lastPingAt);
+  if (Number.isNaN(pingedAt)) return { status: 'unknown', message: `Unreadable last ping timestamp: ${lastPingAt}` };
+  const ageSeconds = Math.max(0, Math.floor((now - pingedAt) / 1000));
+  if (ageSeconds <= windowSeconds) return { status: 'healthy', message: `Heartbeat: last ping ${ageSeconds}s ago (window ${windowSeconds}s)` };
+  return { status: 'down', message: `Heartbeat overdue: last ping ${ageSeconds}s ago exceeds the ${windowSeconds}s window` };
+}
+
+registerCheckKind('heartbeat', async (check) => heartbeatStatus(check.last_ping_at, check.interval_seconds));
 
 async function runSingleCheck(check: CheckRow) {
   const started = Date.now();
