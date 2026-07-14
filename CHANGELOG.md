@@ -4,6 +4,68 @@ All notable changes to Homelab Ledger are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [SemVer](https://semver.org) (0.x while the schema and API are still settling).
 
+## [Unreleased]
+
+### Fixed
+
+- The scheduler now honors per-check `interval_seconds`: a check runs only
+  when its latest result is older than its interval (heartbeats are still
+  evaluated every tick — their interval is the ping window). Previously every
+  enabled check ran on every global tick. Manual "Run checks" still runs everything
+- Deleted auto-derived checks stay deleted: check deletions (and re-targets)
+  are tombstoned so the scheduler's URL sync no longer resurrects them within
+  one tick; changing a service's URL/route/port now prunes the checks derived
+  from the old values instead of leaving them to fail forever
+- HTTPS checks retry without TLS verification only when the first failure was
+  actually a certificate/TLS error — a down HTTPS service no longer burns two
+  8-second timeouts per run
+- Editing a heartbeat check without re-supplying the target no longer
+  silently rotates its ping token (which broke deployed cron lines)
+- Deleting a service now auto-resolves its open incidents with an annotation;
+  previously they were orphaned (`service_id` nulled) with no path to ever
+  auto-resolve
+- Docker restart-loop incidents auto-resolve when the container disappears or
+  is renamed; previously the title-matched incident stayed open forever
+- `docker compose` now actually passes `.env` into the container — the
+  documented `cp .env.example .env` step previously did nothing (compose had
+  no `env_file`)
+- Web: resolving an incident now shows busy/error feedback instead of failing
+  silently; the Export JSON and CSV-template links respect `VITE_API_URL`
+
+### Changed
+
+- API errors carry real HTTP semantics: validation failures → 400 with field
+  detail, missing rows on PUT/DELETE/action routes → 404, uniqueness
+  conflicts → 409, anything unexpected → sanitized 500. Previously every
+  error returned 400 with the raw internal message
+- Docker Compose deployments start with an empty ledger
+  (`SEED_DEMO_DATA` defaults to `false` there); local dev still seeds demo data
+
+### Added
+
+- `POST /api/checks/:id/rotate-token` explicitly rotates a heartbeat ping
+  token and re-arms the check (`unknown` until the job pings the new URL)
+- Retention sweeper now also prunes `pfsense_interface_samples`
+  (`PFSENSE_SAMPLE_RETENTION_DAYS`, default 30; the pfSense dashboard writes a
+  sample row on every poll)
+- Migration v6: `check_tombstones` table and an index on
+  `check_results(check_id, checked_at)`
+- SQLite `busy_timeout` (5s) so a concurrent reader (backup script, sqlite3
+  shell) waits briefly instead of failing with `SQLITE_BUSY`
+- `.env.example` now documents `ALLOW_INSECURE_TLS`, `CHECK_CONCURRENCY`,
+  `PROXY_BASE_DOMAIN`, `CORS_ALLOWED_ORIGINS`, and
+  `PFSENSE_SAMPLE_RETENTION_DAYS`
+
+### Security
+
+- CORS no longer reflects arbitrary origins. Same-origin and localhost (dev)
+  work as before; anything else must be listed in `CORS_ALLOWED_ORIGINS`.
+  Previously any website open in a LAN browser could call the unauthenticated
+  API cross-origin
+- `/api/export` redacts heartbeat ping tokens — they are bearer credentials
+  for the unauthenticated ping endpoint and no longer travel with shared
+  export files
+
 ## [0.2.0] - 2026-06-11
 
 ### Changed

@@ -51,7 +51,9 @@ See `ROADMAP.md`, `docs/product-plan.md`, and `docs/deployment.md`.
 
 ## Try it with example data
 
-Demo data is seeded on first run. To load a fuller example homelab, open
+Local dev (`npm run dev`) seeds demo data on first run; Docker Compose
+deployments start empty (set `SEED_DEMO_DATA=true` in `.env` before the first
+boot to seed the demo there too). To load a fuller example homelab, open
 **Bulk Import** in the UI (enable admin controls), upload
 `examples/example-homelab.csv`, preview, then import — it creates 6 devices,
 7 services, and their checks.
@@ -66,6 +68,7 @@ and `docs/private-ops.md`.
 ## Docker
 
 ```bash
+cp .env.example .env   # optional: connectors, notifications, tuning
 docker compose up -d --build
 ```
 

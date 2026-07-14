@@ -181,6 +181,76 @@ describe('maintenance windows', () => {
   });
 });
 
+describe('per-check intervals', () => {
+  it('scheduler mode (dueOnly) skips checks with a fresh result and runs stale ones', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('interval-test', async () => ({ status: 'healthy', message: 'ok' }));
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Interval Service')").run();
+    const fresh = db.prepare("INSERT INTO checks (service_id, kind, target, interval_seconds) VALUES (?, 'interval-test', 'fresh-target', 3600)").run(service.lastInsertRowid);
+    const stale = db.prepare("INSERT INTO checks (service_id, kind, target, interval_seconds) VALUES (?, 'interval-test', 'stale-target', 3600)").run(service.lastInsertRowid);
+    db.prepare("INSERT INTO check_results (check_id, status, message, checked_at) VALUES (?, 'healthy', 'recent', datetime('now', '-60 seconds'))").run(fresh.lastInsertRowid);
+    db.prepare("INSERT INTO check_results (check_id, status, message, checked_at) VALUES (?, 'healthy', 'old', datetime('now', '-2 hours'))").run(stale.lastInsertRowid);
+
+    const { results } = await runner.runChecks({ dueOnly: true });
+    const ranIds = results.map(result => result.checkId);
+    expect(ranIds).toContain(Number(stale.lastInsertRowid));
+    expect(ranIds).not.toContain(Number(fresh.lastInsertRowid));
+  });
+
+  it('manual runs ignore freshness and run everything', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('interval-test', async () => ({ status: 'healthy', message: 'ok' }));
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Manual Run Service')").run();
+    const check = db.prepare("INSERT INTO checks (service_id, kind, target, interval_seconds) VALUES (?, 'interval-test', 'x', 3600)").run(service.lastInsertRowid);
+    db.prepare("INSERT INTO check_results (check_id, status, message, checked_at) VALUES (?, 'healthy', 'recent', datetime('now', '-10 seconds'))").run(check.lastInsertRowid);
+
+    const { results } = await runner.runChecks();
+    expect(results.map(result => result.checkId)).toContain(Number(check.lastInsertRowid));
+  });
+
+  it('always evaluates heartbeats in scheduler mode — interval_seconds is their ping window', async () => {
+    const { runner, db } = await setup();
+    const service = db.prepare("INSERT INTO services (name) VALUES ('HB Interval Service')").run();
+    const heartbeat = db.prepare("INSERT INTO checks (service_id, kind, target, interval_seconds, last_ping_at) VALUES (?, 'heartbeat', 'hb_interval', 3600, ?)").run(service.lastInsertRowid, new Date().toISOString());
+    db.prepare("INSERT INTO check_results (check_id, status, message, checked_at) VALUES (?, 'healthy', 'recent', datetime('now', '-10 seconds'))").run(heartbeat.lastInsertRowid);
+
+    const { results } = await runner.runChecks({ dueOnly: true });
+    expect(results.map(result => result.checkId)).toContain(Number(heartbeat.lastInsertRowid));
+  });
+});
+
+describe('syncUrlChecks tombstones', () => {
+  it('does not recreate a derived check the operator deleted', async () => {
+    const { runner, db } = await setup();
+    const service = db.prepare("INSERT INTO services (name, url) VALUES ('Tombstoned', 'http://tombstoned.local/')").run();
+
+    runner.syncUrlChecks();
+    const created = db.prepare('SELECT id FROM checks WHERE service_id = ? AND target = ?').get(service.lastInsertRowid, 'http://tombstoned.local/') as { id: number } | undefined;
+    expect(created).toBeTruthy();
+
+    db.prepare('DELETE FROM checks WHERE id = ?').run(created!.id);
+    db.prepare('INSERT INTO check_tombstones (service_id, kind, target) VALUES (?, ?, ?)').run(service.lastInsertRowid, 'http', 'http://tombstoned.local/');
+
+    const { created: recreated } = runner.syncUrlChecks();
+    expect(recreated).toBe(0);
+    expect((db.prepare('SELECT COUNT(*) AS count FROM checks WHERE service_id = ?').get(service.lastInsertRowid) as { count: number }).count).toBe(0);
+  });
+});
+
+describe('isTlsFailure', () => {
+  it('classifies certificate failures as TLS and plain unreachability as not', async () => {
+    const { runner } = await setup();
+    const withCode = (code: string, message = 'boom') => Object.assign(new Error(message), { code });
+    expect(runner.isTlsFailure(withCode('CERT_HAS_EXPIRED'))).toBe(true);
+    expect(runner.isTlsFailure(withCode('DEPTH_ZERO_SELF_SIGNED_CERT'))).toBe(true);
+    expect(runner.isTlsFailure(withCode('ERR_TLS_CERT_ALTNAME_INVALID'))).toBe(true);
+    expect(runner.isTlsFailure(new Error('unable to verify the first certificate'))).toBe(true);
+    expect(runner.isTlsFailure(withCode('ECONNREFUSED', 'connect ECONNREFUSED 192.0.2.1:443'))).toBe(false);
+    expect(runner.isTlsFailure(withCode('ENOTFOUND', 'getaddrinfo ENOTFOUND nope.example'))).toBe(false);
+    expect(runner.isTlsFailure(new Error('HTTP check timed out'))).toBe(false);
+  });
+});
+
 describe('certExpiryDays', () => {
   it('computes whole days until expiry', async () => {
     const { runner } = await setup();

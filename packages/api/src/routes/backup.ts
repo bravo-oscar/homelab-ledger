@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
+import { badRequest, requiredString } from '../lib/httpErrors.js';
 import { getProxmoxDashboard } from '../proxmoxClient.js';
 
 type BackupSourceInput = {
@@ -41,13 +42,6 @@ type PbsSnapshot = {
   size?: number | null;
   verification?: unknown;
 };
-
-function requiredString(value: unknown, field: string) {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new Error(`${field} is required`);
-  }
-  return value.trim();
-}
 
 function snapshotExternalId(snapshot: PbsSnapshot) {
   return `${snapshot.backupType ?? 'backup'}/${snapshot.backupId ?? 'unknown'}/${snapshot.backupAt ?? 'unknown'}`;
@@ -215,7 +209,7 @@ export async function registerBackupRoutes(app: FastifyInstance) {
 
   app.post<{ Body: BackupArtifactInput }>('/api/backup-artifacts', async (request, reply) => {
     const body = request.body;
-    if (!body.source_id) throw new Error('source_id is required');
+    if (!body.source_id) throw badRequest('source_id is required');
     const externalId = requiredString(body.external_id, 'external_id');
     const result = db.prepare(`
       INSERT INTO backup_artifacts (source_id, service_id, external_id, workload_ref, kind, status, backup_started_at, backup_finished_at, size_bytes, verified_at, notes)

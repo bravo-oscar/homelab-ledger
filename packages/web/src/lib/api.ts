@@ -1,5 +1,11 @@
 const API = import.meta.env.VITE_API_URL ?? '';
 
+// For plain <a href> links (export download, CSV template) that must respect
+// VITE_API_URL when the API is served from a different origin, e.g. in dev.
+export function apiUrl(path: string): string {
+  return `${API}${path}`;
+}
+
 export async function jsonFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = init?.body ? { 'Content-Type': 'application/json', ...(init.headers ?? {}) } : init?.headers;
   const response = await fetch(`${API}${path}`, { ...init, headers });

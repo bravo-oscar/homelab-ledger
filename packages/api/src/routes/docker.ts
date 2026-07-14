@@ -7,7 +7,7 @@ import { fetchRemoteDigest, localDigestFor, parseImageRef } from '../updateCheck
 
 export type ScheduledDockerSyncHandle = { stop: () => void };
 
-type ContainerRow = { id: number; container_id: string; state: string; restart_count: number };
+type ContainerRow = { id: number; container_id: string; name: string; state: string; restart_count: number };
 
 // A container is incident-worthy when Docker reports it stuck restarting, or
 // its restart count jumped since the last sync (crash loop with restart=always
@@ -40,10 +40,20 @@ function recordContainerIncident(hostLabel: string, container: DockerContainer, 
   }
 }
 
+// A removed or renamed container can never match its incident title again;
+// without this the open incident would sit there forever.
+function resolveIncidentForGoneContainer(hostLabel: string, name: string) {
+  const title = incidentTitle(hostLabel, name);
+  const existing = db.prepare("SELECT id FROM incidents WHERE service_id IS NULL AND title = ? AND status = 'open' LIMIT 1").get(title) as { id: number } | undefined;
+  if (!existing) return;
+  db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP, notes = notes || ? WHERE id = ?")
+    .run('\nResolved automatically: container no longer reported by the Docker engine.', existing.id);
+}
+
 // Upsert one host's container snapshot. Exported separately from the network
 // fetch so tests can drive it with fabricated containers.
 export function applyContainerSnapshot(hostLabel: string, containers: DockerContainer[]) {
-  const previousRows = db.prepare('SELECT id, container_id, state, restart_count FROM docker_containers WHERE host_label = ?').all(hostLabel) as ContainerRow[];
+  const previousRows = db.prepare('SELECT id, container_id, name, state, restart_count FROM docker_containers WHERE host_label = ?').all(hostLabel) as ContainerRow[];
   const previousById = new Map(previousRows.map(row => [row.container_id, row]));
   const upsert = db.prepare(`
     INSERT INTO docker_containers (host_label, container_id, name, image, image_digest, state, status, restart_count, updated_at)
@@ -66,9 +76,13 @@ export function applyContainerSnapshot(hostLabel: string, containers: DockerCont
   }
 
   // Containers that disappeared were removed/recreated; drop their rows so the
-  // view reflects what the engine actually reports.
+  // view reflects what the engine actually reports, and close any open
+  // restart-loop incident tied to the vanished name.
   const removeRow = db.prepare('DELETE FROM docker_containers WHERE id = ?');
-  for (const gone of previousById.values()) removeRow.run(gone.id);
+  for (const gone of previousById.values()) {
+    removeRow.run(gone.id);
+    resolveIncidentForGoneContainer(hostLabel, gone.name);
+  }
 
   return { seen: containers.length, removed: previousById.size };
 }

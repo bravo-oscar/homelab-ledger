@@ -1,6 +1,18 @@
 import type { FastifyInstance } from 'fastify';
 import { serviceInputSchema, type ServiceInput } from '@homelab-ledger/shared';
 import { db } from '../db.js';
+import { derivedChecksForService, syncUrlChecks, type DerivableService } from '../checkRunner.js';
+import { notFound } from '../lib/httpErrors.js';
+
+function derivableService(id: number): DerivableService | undefined {
+  return db.prepare(`
+    SELECT services.id, services.kind, services.url, services.port, services.desired_hostname, services.proxy_mode,
+      hosts.ip_address AS host_ip, hosts.hostname
+    FROM services
+    LEFT JOIN hosts ON hosts.id = services.host_id
+    WHERE services.id = ?
+  `).get(id) as DerivableService | undefined;
+}
 
 export async function registerServiceRoutes(app: FastifyInstance) {
   app.get('/api/services', async () => {
@@ -58,12 +70,9 @@ export async function registerServiceRoutes(app: FastifyInstance) {
       body.notes?.trim() || ''
     );
 
-    if (url && /^https?:\/\//i.test(url)) {
-      db.prepare(`
-        INSERT INTO checks (service_id, kind, target, interval_seconds)
-        VALUES (?, 'http', ?, 300)
-      `).run(result.lastInsertRowid, url);
-    }
+    // Derive URL/route/port checks immediately instead of waiting for the
+    // next scheduler tick; tombstones keep this from resurrecting deletions.
+    syncUrlChecks();
 
     reply.status(201);
     return db.prepare('SELECT * FROM services WHERE id = ?').get(result.lastInsertRowid);
@@ -72,6 +81,8 @@ export async function registerServiceRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Body: ServiceInput }>('/api/services/:id', async (request) => {
     const body = serviceInputSchema.parse(request.body);
     const id = Number(request.params.id);
+    const before = derivableService(id);
+    if (!before) throw notFound('Service');
     const name = body.name;
     db.prepare(`
       UPDATE services
@@ -100,11 +111,30 @@ export async function registerServiceRoutes(app: FastifyInstance) {
       body.notes?.trim() || '',
       id
     );
+
+    // Prune checks derived from URL/route/port values this update removed —
+    // left in place they keep probing the old target and drag status down.
+    const after = derivableService(id);
+    const afterKeys = new Set(derivedChecksForService(after ?? { id }).map(check => `${check.kind}:${check.target}`));
+    for (const stale of derivedChecksForService(before)) {
+      if (!afterKeys.has(`${stale.kind}:${stale.target}`)) {
+        db.prepare('DELETE FROM checks WHERE service_id = ? AND kind = ? AND target = ?').run(id, stale.kind, stale.target);
+      }
+    }
+    syncUrlChecks();
+
     return db.prepare('SELECT * FROM services WHERE id = ?').get(id);
   });
 
   app.delete<{ Params: { id: string } }>('/api/services/:id', async (request) => {
-    db.prepare('DELETE FROM services WHERE id = ?').run(Number(request.params.id));
+    const id = Number(request.params.id);
+    const existing = db.prepare('SELECT id FROM services WHERE id = ?').get(id);
+    if (!existing) throw notFound('Service');
+    // ON DELETE SET NULL would orphan these with no path to auto-resolve
+    // (resolution requires a healthy check on the service).
+    db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP, notes = notes || ? WHERE service_id = ? AND status = 'open'")
+      .run('\nResolved automatically: service was deleted from the ledger.', id);
+    db.prepare('DELETE FROM services WHERE id = ?').run(id);
     return { ok: true };
   });
 }

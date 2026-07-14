@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { hostInputSchema, type HostInput } from '@homelab-ledger/shared';
 import { db } from '../db.js';
+import { notFound } from '../lib/httpErrors.js';
 
 export async function registerHostRoutes(app: FastifyInstance) {
   app.get('/api/hosts', async () => {
@@ -38,6 +39,7 @@ export async function registerHostRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Body: HostInput }>('/api/hosts/:id', async (request) => {
     const body = hostInputSchema.parse(request.body);
     const id = Number(request.params.id);
+    if (!db.prepare('SELECT id FROM hosts WHERE id = ?').get(id)) throw notFound('Host');
     const name = body.name;
     db.prepare(`
       UPDATE hosts
@@ -61,7 +63,8 @@ export async function registerHostRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/api/hosts/:id', async (request) => {
-    db.prepare('DELETE FROM hosts WHERE id = ?').run(Number(request.params.id));
+    const result = db.prepare('DELETE FROM hosts WHERE id = ?').run(Number(request.params.id));
+    if (result.changes === 0) throw notFound('Host');
     return { ok: true };
   });
 }

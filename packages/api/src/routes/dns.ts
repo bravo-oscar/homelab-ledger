@@ -1,12 +1,13 @@
 import { resolve4 } from 'node:dns/promises';
 import type { FastifyInstance } from 'fastify';
+import { badRequest } from '../lib/httpErrors.js';
 
 type DnsVerifyInput = { records?: Array<{ hostname?: string; expectedIp?: string }> };
 
 export async function registerDnsRoutes(app: FastifyInstance) {
   app.post<{ Body: DnsVerifyInput }>('/api/dns/verify', async (request) => {
     const records = request.body.records ?? [];
-    if (!Array.isArray(records)) throw new Error('records must be an array');
+    if (!Array.isArray(records)) throw badRequest('records must be an array');
     const uniqueRecords = new Map<string, string>();
     for (const record of records) {
       const hostname = record.hostname?.trim().toLowerCase();

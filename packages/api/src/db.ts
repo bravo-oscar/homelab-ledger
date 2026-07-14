@@ -8,7 +8,9 @@ const dbPath = resolve(process.env.HOMELAB_LEDGER_DB ?? 'data/homelab-ledger.sql
 mkdirSync(dirname(dbPath), { recursive: true });
 
 export const db = new DatabaseSync(dbPath);
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+// busy_timeout: a concurrent reader (backup-db.sh, sqlite3 shell) would
+// otherwise surface as an instant SQLITE_BUSY error instead of a short wait.
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 
 const migrations: Migration[] = [
   {
@@ -245,6 +247,22 @@ const migrations: Migration[] = [
       );
 
       CREATE INDEX IF NOT EXISTS docker_containers_host ON docker_containers(host_label, name);
+    `
+  },
+  {
+    version: 6,
+    name: 'check_tombstones_and_result_index',
+    sql: `
+      CREATE TABLE IF NOT EXISTS check_tombstones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        service_id INTEGER NOT NULL REFERENCES services(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        target TEXT NOT NULL,
+        deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(service_id, kind, target)
+      );
+
+      CREATE INDEX IF NOT EXISTS check_results_check_time ON check_results(check_id, checked_at);
     `
   }
 ];

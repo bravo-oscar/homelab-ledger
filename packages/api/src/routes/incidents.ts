@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
+import { badRequest, notFound } from '../lib/httpErrors.js';
 
 export async function registerIncidentsRoutes(app: FastifyInstance) {
   app.get('/api/incidents', async () => {
@@ -15,14 +16,18 @@ export async function registerIncidentsRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: { id: string } }>('/api/incidents/:id/resolve', async (request) => {
-    db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
+    const result = db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
+    if (result.changes === 0) throw notFound('Incident');
     return { ok: true };
   });
 
   // Acknowledged = "an operator has seen this and is on it". The incident
-  // stays open; the UI just stops shouting about it.
+  // stays open; the UI just stops shouting about it. Acknowledging an
+  // already-resolved incident stays a quiet no-op.
   app.post<{ Params: { id: string } }>('/api/incidents/:id/acknowledge', async (request) => {
-    db.prepare("UPDATE incidents SET acknowledged_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'open'").run(Number(request.params.id));
+    const id = Number(request.params.id);
+    if (!db.prepare('SELECT id FROM incidents WHERE id = ?').get(id)) throw notFound('Incident');
+    db.prepare("UPDATE incidents SET acknowledged_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'open'").run(id);
     return { ok: true };
   });
 
@@ -41,7 +46,7 @@ export async function registerIncidentsRoutes(app: FastifyInstance) {
   app.post<{ Body: { service_id?: number | null; label?: string; duration_minutes?: number } }>('/api/maintenance-windows', async (request, reply) => {
     const body = request.body ?? {};
     const minutes = Number(body.duration_minutes ?? 60);
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 7 * 24 * 60) throw new Error('duration_minutes must be between 1 and 10080');
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 7 * 24 * 60) throw badRequest('duration_minutes must be between 1 and 10080');
     const result = db.prepare(`
       INSERT INTO maintenance_windows (service_id, label, starts_at, ends_at)
       VALUES (?, ?, datetime('now'), datetime('now', ?))
@@ -51,7 +56,8 @@ export async function registerIncidentsRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/api/maintenance-windows/:id', async (request) => {
-    db.prepare('DELETE FROM maintenance_windows WHERE id = ?').run(Number(request.params.id));
+    const result = db.prepare('DELETE FROM maintenance_windows WHERE id = ?').run(Number(request.params.id));
+    if (result.changes === 0) throw notFound('Maintenance window');
     return { ok: true };
   });
 }

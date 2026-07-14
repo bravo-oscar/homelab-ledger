@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
+import { badRequest, notFound } from '../lib/httpErrors.js';
 
 type DependencyInput = {
   service_id?: number;
@@ -135,8 +136,8 @@ export async function registerRelationshipsRoutes(app: FastifyInstance) {
 
   app.post<{ Body: DependencyInput }>('/api/dependencies', async (request, reply) => {
     const body = request.body;
-    if (!body.service_id || !body.depends_on_service_id) throw new Error('service_id and depends_on_service_id are required');
-    if (body.service_id === body.depends_on_service_id) throw new Error('service cannot depend on itself');
+    if (!body.service_id || !body.depends_on_service_id) throw badRequest('service_id and depends_on_service_id are required');
+    if (body.service_id === body.depends_on_service_id) throw badRequest('service cannot depend on itself');
     const result = db.prepare(`
       INSERT INTO dependencies (service_id, depends_on_service_id, notes)
       VALUES (?, ?, ?)
@@ -148,7 +149,8 @@ export async function registerRelationshipsRoutes(app: FastifyInstance) {
   });
 
   app.delete<{ Params: { id: string } }>('/api/dependencies/:id', async (request) => {
-    db.prepare('DELETE FROM dependencies WHERE id = ?').run(Number(request.params.id));
+    const result = db.prepare('DELETE FROM dependencies WHERE id = ?').run(Number(request.params.id));
+    if (result.changes === 0) throw notFound('Dependency');
     return { ok: true };
   });
 }

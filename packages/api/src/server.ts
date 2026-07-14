@@ -24,15 +24,56 @@ import { registerRisksRoutes } from './routes/risks.js';
 import { registerServiceRoutes } from './routes/services.js';
 import { registerSystemRoutes } from './routes/system.js';
 
+// With no auth, reflecting every Origin (the old `origin: true`) let any
+// website open in a LAN browser read and mutate the ledger cross-origin.
+// Same-origin requests send no Origin header and are unaffected; localhost
+// stays allowed for the Vite dev server; anything else needs an explicit
+// CORS_ALLOWED_ORIGINS entry.
+function isAllowedCorsOrigin(origin: string): boolean {
+  const allowlist = (process.env.CORS_ALLOWED_ORIGINS ?? '').split(',').map(entry => entry.trim()).filter(Boolean);
+  if (allowlist.includes(origin)) return true;
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
+  } catch {
+    return false;
+  }
+}
+
+function isZodValidationError(error: unknown): error is Error & { issues: Array<{ path: Array<string | number>; message: string }> } {
+  return error instanceof Error && error.name === 'ZodError' && Array.isArray((error as { issues?: unknown }).issues);
+}
+
+// SQLITE_CONSTRAINT family (unique names, foreign keys): a conflict with
+// existing data, not a malformed request or a server bug.
+function isSqliteConstraintError(error: unknown): error is Error {
+  return error instanceof Error && (error as { code?: unknown }).code === 'ERR_SQLITE_ERROR' && /constraint/i.test(error.message);
+}
+
 export async function createApp(options: { serveStatic?: boolean; logger?: false } = {}) {
   const app = Fastify({ logger: options.logger === false ? false : loggerConfig });
-  await app.register(cors, { origin: true });
+  await app.register(cors, {
+    origin: (origin, callback) => callback(null, !origin || isAllowedCorsOrigin(origin))
+  });
   const startedAt = Date.now();
 
   app.setErrorHandler((error, _request, reply) => {
-    app.log.error(error);
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    reply.status(400).send({ error: message });
+    if (isZodValidationError(error)) {
+      const detail = error.issues.map(issue => `${issue.path.join('.') || 'body'}: ${issue.message}`).join('; ');
+      return reply.status(400).send({ error: `Validation failed — ${detail}` });
+    }
+    if (isSqliteConstraintError(error)) {
+      return reply.status(409).send({ error: `Conflict: ${error.message}` });
+    }
+    const rawStatus = (error as { statusCode?: unknown } | null)?.statusCode;
+    const statusCode = typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
+    if (statusCode >= 500) {
+      // Unexpected errors are server bugs: log the details, don't leak them.
+      app.log.error(error);
+      return reply.status(statusCode).send({ error: 'Internal server error' });
+    }
+    app.log.info({ err: error }, 'request rejected');
+    return reply.status(statusCode).send({ error: error instanceof Error ? error.message : 'Request rejected' });
   });
 
   app.addHook('onResponse', async (request, reply) => {

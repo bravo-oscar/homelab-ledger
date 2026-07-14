@@ -52,15 +52,49 @@ function socketTargetForService(service: { url?: string | null; port?: number | 
   return host ? `${host}:${service.port}` : null;
 }
 
+export type DerivableService = {
+  id: number;
+  kind?: string | null;
+  url?: string | null;
+  port?: number | null;
+  desired_hostname?: string | null;
+  proxy_mode?: string | null;
+  host_ip?: string | null;
+  hostname?: string | null;
+};
+
+// Checks the ledger derives from a service's route intent, URL, and port.
+// Shared between the scheduler's sync and the service-update pruning in
+// routes/services.ts so the two can't drift.
+export function derivedChecksForService(service: DerivableService): Array<{ kind: string; target: string }> {
+  const derived: Array<{ kind: string; target: string }> = [];
+  if (service.desired_hostname?.trim() && service.proxy_mode !== 'none') {
+    derived.push({ kind: 'http', target: `https://${service.desired_hostname.trim()}` });
+  }
+  if (service.url && /^https?:\/\//i.test(service.url)) {
+    derived.push({ kind: 'http', target: service.url });
+  }
+  const socketTarget = socketTargetForService(service);
+  if (socketTarget) {
+    const kind = service.kind?.toLowerCase().includes('smtp') || [25, 465, 587].includes(Number(service.port)) ? 'smtp' : 'tcp';
+    derived.push({ kind, target: socketTarget });
+  }
+  return derived;
+}
+
 export function syncUrlChecks() {
   const services = db.prepare(`
     SELECT services.id, services.kind, services.url, services.port, services.desired_hostname, services.proxy_mode, hosts.ip_address AS host_ip, hosts.hostname
     FROM services
     LEFT JOIN hosts ON hosts.id = services.host_id
-  `).all() as Array<{ id: number; kind: string; url?: string; port?: number; desired_hostname?: string; proxy_mode?: string; host_ip?: string; hostname?: string }>;
+  `).all() as DerivableService[];
 
   const existing = db.prepare('SELECT service_id, kind, target FROM checks').all() as Array<{ service_id: number; kind: string; target: string }>;
   const existingKeys = new Set(existing.map(check => `${check.service_id}:${check.kind}:${check.target}`));
+  // Tombstones record checks the operator deleted; without them this sync
+  // would silently resurrect every deleted derived check on the next tick.
+  const tombstones = db.prepare('SELECT service_id, kind, target FROM check_tombstones').all() as Array<{ service_id: number; kind: string; target: string }>;
+  for (const tombstone of tombstones) existingKeys.add(`${tombstone.service_id}:${tombstone.kind}:${tombstone.target}`);
   const insertCheck = db.prepare(`
     INSERT INTO checks (service_id, kind, target, interval_seconds)
     VALUES (?, ?, ?, 300)
@@ -68,31 +102,10 @@ export function syncUrlChecks() {
 
   let created = 0;
   for (const service of services) {
-    if (service.desired_hostname?.trim() && service.proxy_mode !== 'none') {
-      const routeTarget = `https://${service.desired_hostname.trim()}`;
-      const key = `${service.id}:http:${routeTarget}`;
+    for (const check of derivedChecksForService(service)) {
+      const key = `${service.id}:${check.kind}:${check.target}`;
       if (!existingKeys.has(key)) {
-        insertCheck.run(service.id, 'http', routeTarget);
-        existingKeys.add(key);
-        created += 1;
-      }
-    }
-
-    if (service.url && /^https?:\/\//i.test(service.url)) {
-      const key = `${service.id}:http:${service.url}`;
-      if (!existingKeys.has(key)) {
-        insertCheck.run(service.id, 'http', service.url);
-        existingKeys.add(key);
-        created += 1;
-      }
-    }
-
-    const socketTarget = socketTargetForService(service);
-    if (socketTarget) {
-      const kind = service.kind?.toLowerCase().includes('smtp') || [25, 465, 587].includes(Number(service.port)) ? 'smtp' : 'tcp';
-      const key = `${service.id}:${kind}:${socketTarget}`;
-      if (!existingKeys.has(key)) {
-        insertCheck.run(service.id, kind, socketTarget);
+        insertCheck.run(service.id, check.kind, check.target);
         existingKeys.add(key);
         created += 1;
       }
@@ -130,6 +143,31 @@ function requestUrl(target: string, rejectUnauthorized: boolean): Promise<{ stat
   });
 }
 
+const TLS_FAILURE_CODES = new Set([
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'CERT_UNTRUSTED',
+  'CERT_REVOKED',
+  'CERT_SIGNATURE_FAILURE',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'HOSTNAME_MISMATCH',
+  'EPROTO'
+]);
+
+// Distinguishes certificate-verification failures (worth retrying without
+// verification to report "reachable but TLS-invalid") from plain
+// unreachability (retrying just doubles the timeout for a down service).
+export function isTlsFailure(error: unknown): boolean {
+  const code = typeof (error as { code?: unknown })?.code === 'string' ? (error as { code: string }).code : '';
+  if (TLS_FAILURE_CODES.has(code) || code.startsWith('ERR_TLS_')) return true;
+  const message = error instanceof Error ? error.message : '';
+  return /certificat|self[ -]signed|ssl routines|tls/i.test(message) && !/timed out/i.test(message);
+}
+
 async function checkHttpUrl(target: string): Promise<HttpCheckResult> {
   const url = new URL(target);
   const protocol = url.protocol === 'https:' ? 'https' : 'http';
@@ -143,7 +181,7 @@ async function checkHttpUrl(target: string): Promise<HttpCheckResult> {
     const response = await requestUrl(target, true);
     return { ...response, protocol, tlsValid: true };
   } catch (error) {
-    if (process.env.ALLOW_INSECURE_TLS === 'false') throw error;
+    if (process.env.ALLOW_INSECURE_TLS === 'false' || !isTlsFailure(error)) throw error;
     const tlsError = error instanceof Error ? error.message : 'TLS verification failed';
     const response = await requestUrl(target, false);
     return { ...response, protocol, tlsValid: false, tlsError };
@@ -381,7 +419,15 @@ async function runSingleCheck(check: CheckRow) {
   }
 }
 
-export async function runChecks() {
+// dueOnly (the scheduler's mode) honors each check's interval_seconds: a
+// check runs when it has no result newer than its interval. The 15s grace
+// absorbs the lag between a tick starting and the result row being written —
+// without it, a check whose interval equals the tick cadence would look
+// "fresh" on every other tick and run at half its configured rate. Heartbeats
+// are exempt: their interval_seconds is the ping window, and an overdue job
+// should be caught on the next tick, not one window later. Manual runs
+// (POST /api/checks/run) omit dueOnly and run everything.
+export async function runChecks(options: { dueOnly?: boolean } = {}) {
   lastStartedAt = new Date().toISOString();
   syncUrlChecks();
 
@@ -390,7 +436,16 @@ export async function runChecks() {
     FROM checks
     JOIN services ON services.id = checks.service_id
     WHERE checks.enabled = 1
-  `).all() as CheckRow[];
+      AND (
+        ? = 0
+        OR checks.kind = 'heartbeat'
+        OR NOT EXISTS (
+          SELECT 1 FROM check_results
+          WHERE check_results.check_id = checks.id
+            AND (julianday('now') - julianday(check_results.checked_at)) * 86400 < MAX(checks.interval_seconds - 15, 0)
+        )
+      )
+  `).all(options.dueOnly ? 1 : 0) as CheckRow[];
 
   try {
     const limit = pLimit(checkConcurrency());
@@ -429,7 +484,7 @@ export function startScheduledChecks(intervalMs = Number(process.env.CHECK_INTER
   const timer = setInterval(() => {
     if (running) return;
     running = true;
-    runChecks()
+    runChecks({ dueOnly: true })
       .catch((error) => {
         console.error('scheduled check run failed', error);
       })

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { recoveryPointInputSchema, type RecoveryPointInput } from '@homelab-ledger/shared';
 import { db } from '../db.js';
+import { notFound } from '../lib/httpErrors.js';
 
 export async function registerRecoveryRoutes(app: FastifyInstance) {
   app.get('/api/recovery-points', async () => {
@@ -41,12 +42,14 @@ export async function registerRecoveryRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: { id: string } }>('/api/recovery-points/:id/verify', async (request) => {
-    db.prepare("UPDATE recovery_points SET status = 'available', verified_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
+    const result = db.prepare("UPDATE recovery_points SET status = 'available', verified_at = CURRENT_TIMESTAMP WHERE id = ?").run(Number(request.params.id));
+    if (result.changes === 0) throw notFound('Recovery point');
     return db.prepare('SELECT * FROM recovery_points WHERE id = ?').get(Number(request.params.id));
   });
 
   app.delete<{ Params: { id: string } }>('/api/recovery-points/:id', async (request) => {
-    db.prepare('DELETE FROM recovery_points WHERE id = ?').run(Number(request.params.id));
+    const result = db.prepare('DELETE FROM recovery_points WHERE id = ?').run(Number(request.params.id));
+    if (result.changes === 0) throw notFound('Recovery point');
     return { ok: true };
   });
 }

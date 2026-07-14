@@ -3,14 +3,37 @@ import type { FastifyInstance } from 'fastify';
 import { checkInputSchema, type CheckInput } from '@homelab-ledger/shared';
 import { db } from '../db.js';
 import { runHttpChecks, syncUrlChecks } from '../checkRunner.js';
+import { badRequest, notFound } from '../lib/httpErrors.js';
+
+type CheckIdentity = { service_id: number; kind: string; target: string };
 
 // Heartbeat checks use the target field as their ping token. Generated tokens
 // are unguessable so the unauthenticated ping endpoint can't be brute-forced
 // into a fake-healthy backup.
+function newHeartbeatToken() {
+  return `hb_${randomBytes(12).toString('hex')}`;
+}
+
 function resolveTarget(body: CheckInput) {
-  if (body.kind === 'heartbeat' && !body.target) return `hb_${randomBytes(12).toString('hex')}`;
-  if (!body.target) throw new Error('target is required');
+  if (body.kind === 'heartbeat' && !body.target) return newHeartbeatToken();
+  if (!body.target) throw badRequest('target is required');
   return body.target;
+}
+
+// A tombstone stops syncUrlChecks from recreating a derived check the
+// operator deleted or re-targeted. Explicitly re-creating the same check
+// clears it again.
+function rememberTombstone(check: CheckIdentity) {
+  db.prepare(`
+    INSERT INTO check_tombstones (service_id, kind, target)
+    VALUES (?, ?, ?)
+    ON CONFLICT(service_id, kind, target) DO UPDATE SET deleted_at = CURRENT_TIMESTAMP
+  `).run(check.service_id, check.kind, check.target);
+}
+
+function clearTombstone(check: CheckIdentity) {
+  db.prepare('DELETE FROM check_tombstones WHERE service_id = ? AND kind = ? AND target = ?')
+    .run(check.service_id, check.kind, check.target);
 }
 
 export async function registerCheckRoutes(app: FastifyInstance) {
@@ -76,10 +99,12 @@ export async function registerCheckRoutes(app: FastifyInstance) {
   app.post<{ Body: CheckInput }>('/api/checks', async (request, reply) => {
     const body = checkInputSchema.parse(request.body);
     const target = resolveTarget(body);
+    const kind = body.kind || 'http';
     const result = db.prepare(`
       INSERT INTO checks (service_id, kind, target, interval_seconds, enabled)
       VALUES (?, ?, ?, ?, ?)
-    `).run(body.service_id, body.kind || 'http', target, body.interval_seconds || 300, body.enabled === false || body.enabled === 0 ? 0 : 1);
+    `).run(body.service_id, kind, target, body.interval_seconds || 300, body.enabled === false || body.enabled === 0 ? 0 : 1);
+    clearTombstone({ service_id: body.service_id, kind, target });
     reply.status(201);
     return db.prepare('SELECT * FROM checks WHERE id = ?').get(result.lastInsertRowid);
   });
@@ -87,30 +112,61 @@ export async function registerCheckRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Body: CheckInput }>('/api/checks/:id', async (request) => {
     const body = checkInputSchema.parse(request.body);
     const id = Number(request.params.id);
-    const target = resolveTarget(body);
+    const existing = db.prepare('SELECT service_id, kind, target FROM checks WHERE id = ?').get(id) as CheckIdentity | undefined;
+    if (!existing) throw notFound('Check');
+    const kind = body.kind || 'http';
+    // Editing a heartbeat without supplying a target keeps the existing ping
+    // token — silently rotating it would break every cron line that curls
+    // the old URL. Rotation is explicit via /rotate-token below.
+    const target = kind === 'heartbeat' && !body.target && existing.kind === 'heartbeat'
+      ? existing.target
+      : resolveTarget(body);
     db.prepare(`
       UPDATE checks
       SET service_id = ?, kind = ?, target = ?, interval_seconds = ?, enabled = ?
       WHERE id = ?
     `).run(
       body.service_id,
-      body.kind || 'http',
+      kind,
       target,
       body.interval_seconds || 300,
       body.enabled === false || body.enabled === 0 ? 0 : 1,
       id
     );
+    // Re-targeting leaves the old identity derivable from the service's URL
+    // fields; tombstone it so the scheduler's sync doesn't bring it back.
+    if (existing.service_id !== body.service_id || existing.kind !== kind || existing.target !== target) {
+      rememberTombstone(existing);
+      clearTombstone({ service_id: body.service_id, kind, target });
+    }
     return db.prepare('SELECT * FROM checks WHERE id = ?').get(id);
   });
 
   app.post<{ Params: { id: string } }>('/api/checks/:id/toggle', async (request) => {
     const id = Number(request.params.id);
-    db.prepare('UPDATE checks SET enabled = CASE enabled WHEN 1 THEN 0 ELSE 1 END WHERE id = ?').run(id);
+    const result = db.prepare('UPDATE checks SET enabled = CASE enabled WHEN 1 THEN 0 ELSE 1 END WHERE id = ?').run(id);
+    if (result.changes === 0) throw notFound('Check');
+    return db.prepare('SELECT * FROM checks WHERE id = ?').get(id);
+  });
+
+  // Invalidates the old ping token immediately and re-arms the check: it sits
+  // at `unknown` until the job proves it can reach the new URL, instead of
+  // staying green on pings that no longer arrive.
+  app.post<{ Params: { id: string } }>('/api/checks/:id/rotate-token', async (request) => {
+    const id = Number(request.params.id);
+    const existing = db.prepare('SELECT kind FROM checks WHERE id = ?').get(id) as { kind: string } | undefined;
+    if (!existing) throw notFound('Check');
+    if (existing.kind !== 'heartbeat') throw badRequest('Only heartbeat checks have a ping token to rotate');
+    db.prepare('UPDATE checks SET target = ?, last_ping_at = NULL WHERE id = ?').run(newHeartbeatToken(), id);
     return db.prepare('SELECT * FROM checks WHERE id = ?').get(id);
   });
 
   app.delete<{ Params: { id: string } }>('/api/checks/:id', async (request) => {
-    db.prepare('DELETE FROM checks WHERE id = ?').run(Number(request.params.id));
+    const id = Number(request.params.id);
+    const existing = db.prepare('SELECT service_id, kind, target FROM checks WHERE id = ?').get(id) as CheckIdentity | undefined;
+    if (!existing) throw notFound('Check');
+    rememberTombstone(existing);
+    db.prepare('DELETE FROM checks WHERE id = ?').run(id);
     return { ok: true };
   });
 

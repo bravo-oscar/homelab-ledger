@@ -77,4 +77,15 @@ describe('applyContainerSnapshot', () => {
     docker.applyContainerSnapshot('nas', [container({ status: 'Up 4 hours' })]);
     expect((db.prepare('SELECT COUNT(*) AS count FROM incidents').get() as { count: number }).count).toBe(0);
   });
+
+  it('resolves the open incident when a looping container disappears', async () => {
+    const { docker, db } = await setup();
+    docker.applyContainerSnapshot('nas', [container({ state: 'restarting', status: 'Restarting (1) 5 seconds ago', restartCount: 4 })]);
+    expect((db.prepare("SELECT COUNT(*) AS count FROM incidents WHERE status = 'open'").get() as { count: number }).count).toBe(1);
+
+    docker.applyContainerSnapshot('nas', []);
+    const resolved = db.prepare('SELECT status, notes FROM incidents').get() as { status: string; notes: string };
+    expect(resolved.status).toBe('resolved');
+    expect(resolved.notes).toContain('no longer reported by the Docker engine');
+  });
 });

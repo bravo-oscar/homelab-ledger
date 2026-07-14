@@ -46,6 +46,7 @@ afterEach(async () => {
   delete process.env.HOMELAB_LEDGER_DB;
   delete process.env.DISABLE_SCHEDULER;
   delete process.env.SEED_DEMO_DATA;
+  delete process.env.CORS_ALLOWED_ORIGINS;
 });
 
 async function jsonInject<T>(app: FastifyInstance, path: string, init?: { method?: string; body?: unknown }): Promise<{ statusCode: number; body: T }> {
@@ -155,5 +156,107 @@ describe('API integration smoke', () => {
     expect(exported.body.schemaVersion).toBe(1);
     expect(exported.body.hosts.some(host => host.name === 'api-test-host')).toBe(true);
     expect(exported.body.services.some(item => item.name === 'api-test-service')).toBe(true);
+  });
+
+  it('returns real HTTP semantics: 404 for missing rows, 409 for conflicts', async () => {
+    const api = await startApi();
+
+    expect((await jsonInject(api.app, '/api/hosts/9999', { method: 'PUT', body: { name: 'ghost' } })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/hosts/9999', { method: 'DELETE' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/services/9999', { method: 'PUT', body: { name: 'ghost' } })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/services/9999', { method: 'DELETE' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/checks/9999', { method: 'DELETE' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/checks/9999/toggle', { method: 'POST' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/incidents/9999/resolve', { method: 'POST' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/incidents/9999/acknowledge', { method: 'POST' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/recovery-points/9999/verify', { method: 'POST' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/recovery-points/9999', { method: 'DELETE' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/maintenance-windows/9999', { method: 'DELETE' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/dependencies/9999', { method: 'DELETE' })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/discovery/candidates/9999/ignore', { method: 'POST' })).statusCode).toBe(404);
+
+    const first = await jsonInject(api.app, '/api/hosts', { method: 'POST', body: { name: 'dup-host' } });
+    expect(first.statusCode).toBe(201);
+    const dup = await jsonInject<{ error: string }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'dup-host' } });
+    expect(dup.statusCode).toBe(409);
+    expect(dup.body.error).toContain('Conflict');
+  });
+
+  it('scopes CORS to localhost plus the explicit allowlist', async () => {
+    process.env.CORS_ALLOWED_ORIGINS = 'https://ops.example';
+    const api = await startApi();
+
+    const evil = await api.app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://evil.example' } });
+    expect(evil.headers['access-control-allow-origin']).toBeUndefined();
+
+    const dev = await api.app.inject({ method: 'GET', url: '/health', headers: { origin: 'http://localhost:5173' } });
+    expect(dev.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+
+    const allowed = await api.app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://ops.example' } });
+    expect(allowed.headers['access-control-allow-origin']).toBe('https://ops.example');
+  });
+
+  it('protects heartbeat ping tokens: redacted export, stable updates, explicit rotation', async () => {
+    const api = await startApi();
+    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'hb-host' } });
+    const service = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'hb-service' } });
+    const check = await jsonInject<{ id: number; target: string }>(api.app, '/api/checks', { method: 'POST', body: { service_id: service.body.id, kind: 'heartbeat', interval_seconds: 3600 } });
+    expect(check.statusCode).toBe(201);
+    const token = check.body.target;
+    expect(token.startsWith('hb_')).toBe(true);
+
+    expect((await jsonInject(api.app, `/api/ping/${token}`)).statusCode).toBe(200);
+
+    // Updating without a target must keep the token — cron lines depend on it.
+    const updated = await jsonInject<{ target: string }>(api.app, `/api/checks/${check.body.id}`, { method: 'PUT', body: { service_id: service.body.id, kind: 'heartbeat', interval_seconds: 7200 } });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.body.target).toBe(token);
+
+    const exported = await jsonInject<{ checks: Array<{ kind: string; target: string }> }>(api.app, '/api/export');
+    const exportedHeartbeat = exported.body.checks.find(item => item.kind === 'heartbeat');
+    expect(exportedHeartbeat?.target).toBe('hb_redacted');
+
+    const rotated = await jsonInject<{ target: string; last_ping_at: string | null }>(api.app, `/api/checks/${check.body.id}/rotate-token`, { method: 'POST' });
+    expect(rotated.statusCode).toBe(200);
+    expect(rotated.body.target).not.toBe(token);
+    expect(rotated.body.last_ping_at).toBeNull();
+    expect((await jsonInject(api.app, `/api/ping/${token}`)).statusCode).toBe(404);
+    expect((await jsonInject(api.app, `/api/ping/${rotated.body.target}`)).statusCode).toBe(200);
+
+    const plain = await jsonInject<{ id: number }>(api.app, '/api/checks', { method: 'POST', body: { service_id: service.body.id, kind: 'tcp', target: 'host:9' } });
+    expect((await jsonInject(api.app, `/api/checks/${plain.body.id}/rotate-token`, { method: 'POST' })).statusCode).toBe(400);
+  });
+
+  it('keeps deleted derived checks deleted, prunes on URL change, and closes incidents on service delete', async () => {
+    const api = await startApi();
+    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'derive-host' } });
+    const service = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'derive-service', url: 'http://first.local/' } });
+
+    type CheckRowOut = { id: number; service_id: number; target: string };
+    const listChecks = async (serviceId: number) =>
+      (await jsonInject<CheckRowOut[]>(api.app, '/api/checks')).body.filter(item => item.service_id === serviceId);
+
+    const created = await listChecks(service.body.id);
+    expect(created.map(item => item.target)).toContain('http://first.local/');
+
+    // Deleting the derived check must survive an explicit sync.
+    const derived = created.find(item => item.target === 'http://first.local/')!;
+    expect((await jsonInject(api.app, `/api/checks/${derived.id}`, { method: 'DELETE' })).statusCode).toBe(200);
+    await jsonInject(api.app, '/api/checks/sync', { method: 'POST' });
+    expect((await listChecks(service.body.id)).map(item => item.target)).not.toContain('http://first.local/');
+
+    // Changing the URL prunes the old derived check and creates the new one.
+    const second = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'prune-service', url: 'http://old.local/' } });
+    await jsonInject(api.app, `/api/services/${second.body.id}`, { method: 'PUT', body: { host_id: host.body.id, name: 'prune-service', url: 'http://new.local/' } });
+    const pruned = await listChecks(second.body.id);
+    expect(pruned.map(item => item.target)).toContain('http://new.local/');
+    expect(pruned.map(item => item.target)).not.toContain('http://old.local/');
+
+    // Deleting a service resolves its open incidents instead of orphaning them.
+    api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes) VALUES (?, 'orphan-test', 'warning', 'open', '')").run(second.body.id);
+    expect((await jsonInject(api.app, `/api/services/${second.body.id}`, { method: 'DELETE' })).statusCode).toBe(200);
+    const orphan = api.db.prepare("SELECT status, notes FROM incidents WHERE title = 'orphan-test'").get() as { status: string; notes: string };
+    expect(orphan.status).toBe('resolved');
+    expect(orphan.notes).toContain('service was deleted');
   });
 });

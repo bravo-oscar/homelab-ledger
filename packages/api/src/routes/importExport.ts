@@ -1,15 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { importInventoryCsv, importTemplate, previewInventoryCsv } from '../importer.js';
+import { requiredString } from '../lib/httpErrors.js';
 
 type ImportInput = { csv?: string };
-
-function requiredString(value: unknown, field: string) {
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    throw new Error(`${field} is required`);
-  }
-  return value.trim();
-}
 
 export async function registerImportExportRoutes(app: FastifyInstance) {
   app.get('/api/import/template.csv', async (_request, reply) => {
@@ -36,7 +30,10 @@ export async function registerImportExportRoutes(app: FastifyInstance) {
       hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
       services: db.prepare('SELECT * FROM services ORDER BY id').all(),
       discoveryCandidates: db.prepare('SELECT * FROM discovery_candidates ORDER BY id').all(),
-      checks: db.prepare('SELECT * FROM checks ORDER BY id').all(),
+      // Heartbeat targets are bearer tokens for the unauthenticated ping
+      // endpoint; an export shared for debugging must not hand them out.
+      checks: (db.prepare('SELECT * FROM checks ORDER BY id').all() as Array<{ kind: string; target: string }>)
+        .map(check => check.kind === 'heartbeat' ? { ...check, target: 'hb_redacted' } : check),
       dependencies: db.prepare('SELECT * FROM dependencies ORDER BY id').all(),
       incidents: db.prepare('SELECT * FROM incidents ORDER BY id').all(),
       recoveryPoints: db.prepare('SELECT * FROM recovery_points ORDER BY id').all(),

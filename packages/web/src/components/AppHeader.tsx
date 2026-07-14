@@ -1,3 +1,5 @@
+import { apiUrl } from '../lib/api.js';
+
 type AppHeaderProps = {
   adminControls: boolean;
   running: boolean;
@@ -18,7 +20,7 @@ export function AppHeader({ adminControls, running, syncBusy, onToggleAdminContr
       <button className={adminControls ? 'activeTab' : 'secondary'} onClick={onToggleAdminControls}>{adminControls ? 'Admin controls on' : 'Operator mode'}</button>
       <button onClick={onRunChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button>
       {adminControls && <button className="secondary" onClick={onSyncChecks} disabled={syncBusy}>{syncBusy ? 'Syncing...' : 'Sync checks'}</button>}
-      <a className="buttonLink" href="/api/export">Export JSON</a>
+      <a className="buttonLink" href={apiUrl('/api/export')}>Export JSON</a>
     </div>
   </header>;
 }

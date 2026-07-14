@@ -1,43 +1,33 @@
-# Project: Homelab Ledger Phase 7 — Big Sprint: Self-Reporting Operations
+# Project: Homelab Ledger — Fix-First Batch (pre-Phase 8)
 
-Goal: jobs and workloads report themselves; the ledger sees everything that runs.
+Goal: close the correctness/trust gaps found in the 2026-07-12 audit before
+starting Phase 8 (see `docs/phase-8-plan.md` for the full plan).
 
 ## Progress
-- [x] Step 1: Migration v5 (heartbeats, docker, maintenance, tags, warranty, ack) -> Status: Done
-- [x] Step 2: Heartbeat (dead-man's-switch) checks -> Status: Done
-- [x] Step 3: Read-only Docker connector + restart-loop incidents -> Status: Done
-- [x] Step 4: Container image update tracking (registry digest compare) -> Status: Done
-- [x] Step 5: Maintenance windows + incident acknowledgment -> Status: Done
-- [x] Step 6: QoL (uptime %, latency sparklines, tags, warranty, audit viewer) -> Status: Done
-- [x] Step 7: QA + live end-to-end verification -> Status: Done
-
-## Delivered
-- Heartbeat check kind: generated `hb_` ping tokens, `GET|POST /api/ping/:token`
-  (excluded from audit log), `unknown` until armed (no incident), critical
-  incident when overdue. Monitoring view shows ping URL + curl snippet.
-- Docker connector (`dockerClient.ts`, `routes/docker.ts`): unix-socket/tcp,
-  list+inspect only, 2-minute scheduled sync, Containers view, restart-loop
-  incidents (state=restarting or restart-count jump ≥2) that auto-resolve.
-- Update tracking (`updateChecker.ts`): generic v2 registry bearer-challenge
-  flow, daily digest comparison, "update available" badges + preview event.
-- Maintenance windows (per-service or global) silence notifications across
-  check and docker incident paths; incidents annotate the suppression.
-  Acknowledge endpoint + UI badge.
-- Checks list now carries uptime % (last 50) and a latency series rendered as
-  a sparkline. Tags on hosts/services (searchable), purchase/warranty fields
-  with 60-day expiry reminder, audit log viewer (admin).
+- [x] Step 1: Honor per-check `interval_seconds` in the scheduler (dueOnly mode; heartbeats exempt) -> Status: Done
+- [x] Step 2: Tombstone deleted/re-targeted checks; prune derived checks on service URL change (migration v6) -> Status: Done
+- [x] Step 3: Scope CORS to localhost + `CORS_ALLOWED_ORIGINS` allowlist -> Status: Done
+- [x] Step 4: Real HTTP error semantics (zod→400, missing row→404, constraint→409, unexpected→sanitized 500) across all routes -> Status: Done
+- [x] Step 5: Heartbeat token hygiene: redacted in export, PUT preserves token, `POST /api/checks/:id/rotate-token` -> Status: Done
+- [x] Step 6: Compose reads `.env` (optional env_file); SEED_DEMO_DATA=false for compose; `.env.example` completeness -> Status: Done
+- [x] Step 7: Auto-resolve incidents on service delete and on Docker container disappearance -> Status: Done
+- [x] Step 8: Web: resolveIncident busy/error handling; export + CSV-template links respect VITE_API_URL -> Status: Done
+- [x] Step 9: SQLite busy_timeout(5000); pfSense sample retention (default 30d) -> Status: Done
+- [x] Step 10: Retry-insecure only on real TLS errors (no more double timeout on down HTTPS) -> Status: Done
 
 ## QA
-- 117 tests pass (56 api / 61 web; 16 new), typecheck + builds clean.
-- Live verification on scratch DB: token generation, unarmed→unknown with no
-  incident, ping→healthy, bogus token 404, maintenance suppression noted,
-  acknowledge, uptime/latency fields, docker graceful when unconfigured,
-  audit log capture, tags/warranty roundtrip + reminder event.
+- 127 tests pass (66 api / 61 web; 10 new), typecheck + builds clean.
+- Live smoke on scratch DB against the compiled build: CORS (evil origin gets
+  no ACAO, localhost reflected), 404 on missing host PUT, 409 on duplicate
+  name, zod 400 with field detail, graceful SIGTERM shutdown, migration v6.
+- Not yet verified: `docker compose config` (no docker on this Mac — the
+  `env_file: {path, required: false}` long syntax needs Compose v2.24+;
+  validate on the lab box).
 
 ## State/Context
 - Repo: /Users/bobaker/_DEV/homelab-ledger/homelab-ledger
-- Branch: main
-- Last update: 2026-06-11
-- Phase 7 exit criteria met except real-Docker smoke (no docker on this Mac —
-  verify against a real socket on the lab box when convenient).
+- Branch: main (changes uncommitted)
+- Last update: 2026-07-12
+- CHANGELOG.md has an [Unreleased] section describing this batch.
+- Next: Phase 8 (UI foundation & polish) per `docs/phase-8-plan.md`.
 - Blockers: None.

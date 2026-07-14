@@ -21,6 +21,12 @@ docker compose up -d --build
 
 Open `http://LXC_IP:4010`.
 
+Compose passes `.env` into the container (`env_file`, optional — starting
+without one works). `HOST`, `PORT`, and `HOMELAB_LEDGER_DB` are pinned in
+`docker-compose.yml` to container-internal values and ignore `.env`. Compose
+deployments start with an empty ledger; set `SEED_DEMO_DATA=true` in `.env`
+before the first boot if you want the demo inventory.
+
 ## Direct Node service in an Ubuntu LXC
 
 ```bash

@@ -5,11 +5,22 @@ services:
     restart: unless-stopped
     ports:
       - "4010:4010"
+    # Optional config (connectors, notifications, tuning) comes from .env:
+    # `cp .env.example .env` and edit. A missing .env is fine.
+    env_file:
+      - path: .env
+        required: false
     environment:
+      # Container-internal listen address and DB path stay fixed even when a
+      # copied .env sets HOST=127.0.0.1 for bare-metal runs — overriding them
+      # here would break the port mapping or drop data outside the volume.
       HOST: 0.0.0.0
       PORT: 4010
       HOMELAB_LEDGER_DB: /data/homelab-ledger.sqlite
-      CHECK_INTERVAL_MS: 300000
+      CHECK_INTERVAL_MS: ${CHECK_INTERVAL_MS:-300000}
+      # Compose deployments start with an empty ledger. Set SEED_DEMO_DATA=true
+      # in .env before the first boot if you want the demo inventory.
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
       - homelab-ledger-data:/data
 

@@ -309,7 +309,12 @@ function App() {
     finally { setBusy(null); }
   }
 
-  async function resolveIncident(id: number) { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
+  async function resolveIncident(id: number) {
+    setBusy(`incident-resolve-${id}`); setError(null);
+    try { await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Failed to resolve incident'); }
+    finally { setBusy(null); }
+  }
 
   async function acknowledgeIncident(id: number) {
     setBusy(`incident-ack-${id}`); setError(null);
