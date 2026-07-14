@@ -1,3 +1,5 @@
+import { daysUntil } from '../lib/dates.js';
+import { pressable } from '../lib/interactive.js';
 import { hostHealth, statusClass } from '../lib/ledgerUi.js';
 import type { Host, Service } from '../types.js';
 
@@ -16,20 +18,28 @@ type InventoryHostListProps = {
   onDeleteHost: (hostId: number) => void;
   onClearFilters: () => void;
   onAddDevice: () => void;
+  onSearchTag: (tag: string) => void;
 };
 
-export function InventoryHostList({ hosts, allHosts, services, selectedHostId, adminControls, busy, filtersActive, onShowHost, onShowService, onAddServiceForHost, onEditHost, onDeleteHost, onClearFilters, onAddDevice }: InventoryHostListProps) {
+function splitTags(tags: string | undefined) {
+  return (tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
+}
+
+export function InventoryHostList({ hosts, allHosts, services, selectedHostId, adminControls, busy, filtersActive, onShowHost, onShowService, onAddServiceForHost, onEditHost, onDeleteHost, onClearFilters, onAddDevice, onSearchTag }: InventoryHostListProps) {
   return <section className="panel">
     <div className="panelHeader"><h2>Devices</h2><span>{hosts.length}/{allHosts.length} shown</span></div>
     <div className="hostList">{hosts.map(host => {
       const health = hostHealth(host, services);
       const linkedServices = services.filter(service => service.host_id === host.id);
-      return <article className={`mini hostCard clickableCard ${selectedHostId === host.id ? 'selectedCard' : ''}`} key={host.id} onClick={() => onShowHost(host.id)}>
+      const tags = splitTags(host.tags);
+      const warrantyDays = daysUntil(host.warranty_expires_at);
+      return <article className={`mini hostCard clickableCard ${selectedHostId === host.id ? 'selectedCard' : ''}`} key={host.id} onClick={() => onShowHost(host.id)} {...pressable(() => onShowHost(host.id))} aria-label={`Focus device ${host.name}`}>
         <div>
-          <div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span></div>
+          <div className="cardTitle"><strong>{host.name}</strong><span className={statusClass(health.status)}>{health.status}</span>{warrantyDays !== null && warrantyDays <= 60 && <span className={warrantyDays < 0 ? 'transport http' : 'transport tlsWarn'}>{warrantyDays < 0 ? `warranty expired ${Math.abs(warrantyDays)}d ago` : `warranty ends in ${warrantyDays}d`}</span>}</div>
           <span>{host.kind} · {host.hostname || host.ip_address || 'no address'} · {host.criticality}</span>
           {host.parent_host_name && <span>Runs on / depends on {host.parent_host_name}</span>}
           <span>{health.label}</span>
+          {tags.length > 0 && <div className="serviceChips">{tags.map(tag => <button key={tag} className="tagChip" onClick={(event) => { event.stopPropagation(); onSearchTag(tag); }}>#{tag}</button>)}</div>}
           {linkedServices.length > 0 ? <div className="serviceChips">{linkedServices.map(service => <button key={service.id} className={statusClass(service.status)} onClick={(event) => { event.stopPropagation(); onShowService(service.id); }}>{service.name}</button>)}</div> : adminControls ? <div className="serviceChips"><button className="secondary small" onClick={(event) => { event.stopPropagation(); onAddServiceForHost(host); }}>Add first service</button></div> : null}
           {host.notes && <p>{host.notes}</p>}
           {adminControls && <div className="manageActions inlineManage"><button className="secondary small" onClick={(event) => { event.stopPropagation(); onEditHost(host); }}>Edit device</button><button className="secondary small" onClick={(event) => { event.stopPropagation(); onAddServiceForHost(host); }}>Add service</button></div>}

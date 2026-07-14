@@ -21,7 +21,7 @@ export function SideNav({ activeView, adminControls, navCollapsed, onToggleColla
     <div className="sideBrand"><div><strong>Ledger</strong><span>HomeOps</span></div><button className="navToggle" type="button" aria-label={navCollapsed ? 'Expand navigation' : 'Collapse navigation'} onClick={onToggleCollapsed}>{navCollapsed ? '›' : '‹'}</button></div>
     {navGroups.map(group => <div className="navGroup" key={group.label}>
       <span className="navGroupLabel">{group.label}</span>
-      {group.items.filter(item => adminControls || !item.admin).map(item => <button key={item.view} className={activeView === item.view ? 'navItem activeNavItem' : 'navItem'} title={item.label} onClick={() => onNavigate(item.view)}><span className="navIcon">{item.icon}</span><span className="navText">{item.label}</span></button>)}
+      {group.items.filter(item => adminControls || !item.admin).map(item => <button key={item.view} className={activeView === item.view ? 'navItem activeNavItem' : 'navItem'} title={item.label} aria-current={activeView === item.view ? 'page' : undefined} onClick={() => onNavigate(item.view)}><span className="navIcon" aria-hidden="true">{item.icon}</span><span className="navText">{item.label}</span></button>)}
     </div>)}
   </aside>;
 }

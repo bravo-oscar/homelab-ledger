@@ -79,9 +79,9 @@ function PfsenseInterfaceCard({ iface }: { iface: PfsenseDashboard['interfaces']
       <div><span>MAC</span><strong>{iface.macAddress ?? '-'}</strong></div>
     </div>
     <div className="interfaceTrendGrid">
-      <div><span className="muted">Error counter trend</span><Sparkline values={errorSeries} color={hasNewErrors ? '#ff6b6b' : '#ffce64'} height={28} /></div>
-      <div><span className="muted">Inbound bytes trend</span><Sparkline values={inSeries} color="#8dc8ff" height={28} /></div>
-      <div><span className="muted">Outbound bytes trend</span><Sparkline values={outSeries} color="#79ffa8" height={28} /></div>
+      <div><span className="muted">Error counter trend</span><Sparkline values={errorSeries} color={hasNewErrors ? 'var(--chart-red)' : 'var(--chart-yellow)'} height={28} /></div>
+      <div><span className="muted">Inbound bytes trend</span><Sparkline values={inSeries} color="var(--chart-blue)" height={28} /></div>
+      <div><span className="muted">Outbound bytes trend</span><Sparkline values={outSeries} color="var(--chart-green)" height={28} /></div>
     </div>
     {hasErrors && <p className="checkMessage">These are cumulative interface counters from pfSense. The delta tells you whether they increased since Ledger's previous sample. If they keep climbing, inspect cabling, VLAN tagging, duplex/speed, or noisy IoT clients.</p>}
   </details>;
@@ -101,10 +101,10 @@ export function MetricsView({ metrics, pfsense, timeframe, autoRefresh, updatedA
     {metrics?.configured ? <section className="metricsGrid">{metrics.nodes.map(node => <section className="panel metricCard" key={node.node}>
       <div className="panelHeader"><h2>{node.node}</h2><span className={statusClass(node.status === 'online' ? 'healthy' : node.status)}>{node.status}</span></div>
       <Gauge label="CPU" fraction={node.series.latest.cpu} display={formatPercent(node.series.latest.cpu)} />
-      <Sparkline values={node.series.cpu} domain={[0, 1]} color="#8dc8ff" />
+      <Sparkline values={node.series.cpu} domain={[0, 1]} color="var(--chart-blue)" />
       <Gauge label="Memory" fraction={node.series.latest.mem} display={formatPercent(node.series.latest.mem)} />
-      <Sparkline values={node.series.mem} domain={[0, 1]} color="#79ffa8" />
-      <div className="metricNetRow"><div><span className="muted">Net in</span><strong>{formatRate(node.series.latest.netin)}</strong><Sparkline values={node.series.netin} color="#9d8dff" height={28} /></div><div><span className="muted">Net out</span><strong>{formatRate(node.series.latest.netout)}</strong><Sparkline values={node.series.netout} color="#ffce64" height={28} /></div></div>
+      <Sparkline values={node.series.mem} domain={[0, 1]} color="var(--chart-green)" />
+      <div className="metricNetRow"><div><span className="muted">Net in</span><strong>{formatRate(node.series.latest.netin)}</strong><Sparkline values={node.series.netin} color="var(--chart-purple)" height={28} /></div><div><span className="muted">Net out</span><strong>{formatRate(node.series.latest.netout)}</strong><Sparkline values={node.series.netout} color="var(--chart-yellow)" height={28} /></div></div>
       <p className="muted">Load avg {node.series.latest.loadavg ?? '-'}</p>
       {node.error && <p className="checkMessage">{node.error}</p>}
     </section>)}{metrics.nodes.length === 0 && <p className="muted">No Proxmox nodes returned metrics.</p>}</section> : <section className="panel"><div className="panelHeader"><h2>Proxmox Metrics</h2><span>not configured</span></div><div className="emptyState"><strong>Proxmox metrics are waiting on connector env vars.</strong><p>Set PVE_API_URL and the API token in the Ledger service environment, then restart. Charts use Proxmox RRD history — no extra agent needed.</p></div></section>}

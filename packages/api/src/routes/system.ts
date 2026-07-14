@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { getCheckRunnerStatus } from '../checkRunner.js';
+import { pageParams, type PageQuery } from '../lib/pagination.js';
 import { buildNotificationPreview, deliverNotification, notificationConfig } from '../lib/notifications.js';
 import { getProxmoxDashboard } from '../proxmoxClient.js';
 
@@ -30,12 +31,15 @@ export async function registerSystemRoutes(app: FastifyInstance, startedAt: numb
 
   app.get('/api/proxmox/dashboard', async () => getProxmoxDashboard());
 
-  app.get('/api/audit-log', async () => db.prepare(`
-    SELECT id, occurred_at, actor, source, action, entity_type, entity_id, request_id, notes
-    FROM audit_log
-    ORDER BY occurred_at DESC, id DESC
-    LIMIT 200
-  `).all());
+  app.get<{ Querystring: PageQuery }>('/api/audit-log', async (request) => {
+    const { limit, offset } = pageParams(request.query, { limit: 200, maxLimit: 1000 });
+    return db.prepare(`
+      SELECT id, occurred_at, actor, source, action, entity_type, entity_id, request_id, notes
+      FROM audit_log
+      ORDER BY occurred_at DESC, id DESC
+      LIMIT ? OFFSET ?
+    `).all(limit, offset);
+  });
 
   app.get('/api/notifications/preview', async () => buildNotificationPreview());
 

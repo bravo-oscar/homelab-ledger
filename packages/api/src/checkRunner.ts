@@ -476,6 +476,39 @@ export async function runChecks(options: { dueOnly?: boolean } = {}) {
 
 export const runHttpChecks = runChecks;
 
+// Manual "run now" for one check. The service's status is recomputed from
+// every enabled check's most recent result, so a single manual run lands
+// exactly like a scheduled pass would — including incident open/resolve.
+export async function runCheckById(checkId: number) {
+  const check = db.prepare(`
+    SELECT checks.*, services.name AS service_name, services.tls_mode, services.desired_hostname
+    FROM checks
+    JOIN services ON services.id = checks.service_id
+    WHERE checks.id = ?
+  `).get(checkId) as CheckRow | undefined;
+  if (!check) return null;
+
+  const result = await runSingleCheck(check);
+
+  const latestStatuses = (db.prepare(`
+    SELECT (
+      SELECT check_results.status FROM check_results
+      WHERE check_results.check_id = checks.id
+      ORDER BY check_results.checked_at DESC, check_results.id DESC
+      LIMIT 1
+    ) AS status
+    FROM checks
+    WHERE checks.service_id = ? AND checks.enabled = 1
+  `).all(check.service_id) as Array<{ status: string | null }>)
+    .map(row => row.status)
+    .filter((status): status is string => Boolean(status));
+
+  const serviceStatus = worstStatus(latestStatuses.length ? latestStatuses : [result.status]);
+  db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(serviceStatus, check.service_id);
+  recordIncidentState(check.service_id, check.service_name, serviceStatus, `${result.status}: ${result.message}`);
+  return result;
+}
+
 export function startScheduledChecks(intervalMs = Number(process.env.CHECK_INTERVAL_MS ?? 300_000)): ScheduledChecksHandle | null {
   currentIntervalMs = intervalMs;
   if (process.env.DISABLE_SCHEDULER === 'true') return null;

@@ -1,18 +1,20 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { badRequest, notFound } from '../lib/httpErrors.js';
+import { pageParams, type PageQuery } from '../lib/pagination.js';
 
 export async function registerIncidentsRoutes(app: FastifyInstance) {
-  app.get('/api/incidents', async () => {
+  app.get<{ Querystring: PageQuery }>('/api/incidents', async (request) => {
+    const { limit, offset } = pageParams(request.query, { limit: 50, maxLimit: 500 });
     return db.prepare(`
       SELECT incidents.*, services.name AS service_name, root_service.name AS root_service_name
       FROM incidents
       LEFT JOIN services ON services.id = incidents.service_id
       LEFT JOIN incidents AS root ON root.id = incidents.root_incident_id
       LEFT JOIN services AS root_service ON root_service.id = root.service_id
-      ORDER BY incidents.opened_at DESC
-      LIMIT 50
-    `).all();
+      ORDER BY incidents.opened_at DESC, incidents.id DESC
+      LIMIT ? OFFSET ?
+    `).all(limit, offset);
   });
 
   app.post<{ Params: { id: string } }>('/api/incidents/:id/resolve', async (request) => {

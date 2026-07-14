@@ -182,6 +182,41 @@ describe('API integration smoke', () => {
     expect(dup.body.error).toContain('Conflict');
   });
 
+  it('pages incidents and the audit log with clamped limit/offset', async () => {
+    const api = await startApi();
+    const insertIncident = api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes, opened_at) VALUES (NULL, ?, 'warning', 'open', '', datetime('now', ?))");
+    for (let index = 0; index < 60; index += 1) insertIncident.run(`paged-${index}`, `-${index} minutes`);
+
+    const defaultPage = await jsonInject<Array<{ title: string }>>(api.app, '/api/incidents');
+    expect(defaultPage.body).toHaveLength(50);
+    expect(defaultPage.body[0].title).toBe('paged-0');
+
+    const secondPage = await jsonInject<Array<{ title: string }>>(api.app, '/api/incidents?limit=50&offset=50');
+    expect(secondPage.body).toHaveLength(10);
+    expect(secondPage.body[0].title).toBe('paged-50');
+
+    const clamped = await jsonInject<Array<{ title: string }>>(api.app, '/api/incidents?limit=99999');
+    expect(clamped.body).toHaveLength(60);
+
+    // Audit log pages too (rows exist from the mutations startApi ran).
+    const auditPage = await jsonInject<Array<{ id: number }>>(api.app, '/api/audit-log?limit=1');
+    expect(auditPage.body.length).toBeLessThanOrEqual(1);
+  });
+
+  it('runs a single check on demand and 404s unknown ids', async () => {
+    const api = await startApi();
+    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'run-now-host' } });
+    const service = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'run-now-service' } });
+    const check = await jsonInject<{ id: number }>(api.app, '/api/checks', { method: 'POST', body: { service_id: service.body.id, kind: 'tcp', target: '127.0.0.1:1' } });
+
+    const run = await jsonInject<{ status: string; checkId: number }>(api.app, `/api/checks/${check.body.id}/run`, { method: 'POST' });
+    expect(run.statusCode).toBe(200);
+    expect(run.body.checkId).toBe(check.body.id);
+    expect(['down', 'healthy']).toContain(run.body.status);
+
+    expect((await jsonInject(api.app, '/api/checks/9999/run', { method: 'POST' })).statusCode).toBe(404);
+  });
+
   it('scopes CORS to localhost plus the explicit allowlist', async () => {
     process.env.CORS_ALLOWED_ORIGINS = 'https://ops.example';
     const api = await startApi();

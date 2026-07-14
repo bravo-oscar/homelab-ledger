@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { checkInputSchema, type CheckInput } from '@homelab-ledger/shared';
 import { db } from '../db.js';
-import { runHttpChecks, syncUrlChecks } from '../checkRunner.js';
+import { runCheckById, runHttpChecks, syncUrlChecks } from '../checkRunner.js';
 import { badRequest, notFound } from '../lib/httpErrors.js';
 
 type CheckIdentity = { service_id: number; kind: string; target: string };
@@ -173,6 +173,12 @@ export async function registerCheckRoutes(app: FastifyInstance) {
 
   app.post('/api/checks/sync', async () => syncUrlChecks());
   app.post('/api/checks/run', async () => runHttpChecks());
+
+  app.post<{ Params: { id: string } }>('/api/checks/:id/run', async (request) => {
+    const result = await runCheckById(Number(request.params.id));
+    if (!result) throw notFound('Check');
+    return result;
+  });
 
   // Dead-man's-switch ping target. GET and POST both work so a bare curl in a
   // cron line or a backup tool's webhook hook can hit it. The next scheduled

@@ -134,6 +134,18 @@ export async function deleteCheck(id: number): Promise<boolean> {
   }
 }
 
+export async function runCheckNow(id: number): Promise<boolean> {
+  try {
+    const result = await jsonFetch<{ status: string; message: string }>(`/api/checks/${id}/run`, { method: 'POST' });
+    toast.success(`Check ran: ${result.status}.`);
+    invalidate('checks', 'services', 'incidents', 'summary');
+    return true;
+  } catch (error) {
+    toastError(error, 'Failed to run check');
+    return false;
+  }
+}
+
 export async function resolveIncident(id: number): Promise<boolean> {
   try {
     await jsonFetch(`/api/incidents/${id}/resolve`, { method: 'POST' });

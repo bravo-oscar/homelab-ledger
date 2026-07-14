@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { badRequest, requiredString } from '../lib/httpErrors.js';
+import { pageParams, type PageQuery } from '../lib/pagination.js';
 import { getProxmoxDashboard } from '../proxmoxClient.js';
 
 type BackupSourceInput = {
@@ -195,7 +196,8 @@ export async function registerBackupRoutes(app: FastifyInstance) {
       ?? db.prepare('SELECT * FROM backup_sources WHERE name = ?').get(name);
   });
 
-  app.get('/api/backup-artifacts', async () => {
+  app.get<{ Querystring: PageQuery }>('/api/backup-artifacts', async (request) => {
+    const { limit, offset } = pageParams(request.query, { limit: 200, maxLimit: 1000 });
     return db.prepare(`
       SELECT backup_artifacts.*, backup_sources.name AS source_name, services.name AS service_name,
         CAST(julianday('now') - julianday(COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at)) AS INTEGER) AS age_days
@@ -203,8 +205,8 @@ export async function registerBackupRoutes(app: FastifyInstance) {
       JOIN backup_sources ON backup_sources.id = backup_artifacts.source_id
       LEFT JOIN services ON services.id = backup_artifacts.service_id
       ORDER BY COALESCE(backup_artifacts.verified_at, backup_artifacts.backup_finished_at, backup_artifacts.backup_started_at, backup_artifacts.created_at) DESC
-      LIMIT 200
-    `).all();
+      LIMIT ? OFFSET ?
+    `).all(limit, offset);
   });
 
   app.post<{ Body: BackupArtifactInput }>('/api/backup-artifacts', async (request, reply) => {

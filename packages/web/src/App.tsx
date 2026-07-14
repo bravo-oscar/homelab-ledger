@@ -58,6 +58,7 @@ export function App() {
   const [adminControls, setAdminControls] = usePref('adminControls', false);
   const [metricsTimeframe, setMetricsTimeframe] = usePref('metricsTimeframe', 'hour');
   const [metricsAutoRefresh, setMetricsAutoRefresh] = usePref('metricsAutoRefresh', true);
+  const [themePref, setThemePref] = usePref<'dark' | 'light' | 'system'>('theme', 'dark');
   const [busy, setBusy] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
@@ -93,6 +94,27 @@ export function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [route.view]);
+
+  // Resolve the persisted theme preference onto <html data-theme>; 'system'
+  // tracks the OS setting live.
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const apply = () => {
+      document.documentElement.dataset.theme = themePref === 'system' ? (media.matches ? 'light' : 'dark') : themePref;
+    };
+    apply();
+    if (themePref !== 'system') return;
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [themePref]);
+
+  function cycleTheme() {
+    setThemePref(themePref === 'dark' ? 'light' : themePref === 'light' ? 'system' : 'dark');
+  }
+
+  function searchByTag(tag: string) {
+    go({ view: 'inventory', search: tag });
+  }
 
   function go(partial: Partial<AppRoute> & { view: AppRoute['view'] }, options?: { replace?: boolean }) {
     navigate({ ...defaultRoute, ...partial }, options);
@@ -237,8 +259,6 @@ export function App() {
   const selectedRestoreOrder = selectedService ? selectRestoreOrder(selectedService.id, dependencies, services, recoveryPoints) : undefined;
   const selectedHostImpact = selectedHost ? buildHostImpact(selectedHost, hosts, services, dependencies) : undefined;
 
-  const visibleIncidents = incidents.filter(incident => route.incidentFilter === 'all' || incident.status === route.incidentFilter);
-
   const staleRecoveryPoints = selectStaleRecoveryPoints(recoveryPoints);
   const unconfiguredServices = selectUnconfiguredServices(services, checks);
   const ticketGroups = buildReviewTicketGroups(services, checks);
@@ -273,10 +293,10 @@ export function App() {
 
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
     <SideNav activeView={route.view} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(!navCollapsed)} onNavigate={(view) => view === 'inventory' ? showHost(null) : go({ view })} />
-    <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} dataUpdatedAt={overview.lastUpdatedAt} onToggleAdminControls={() => setAdminControls(!adminControls)} onRunChecks={() => void handleRunChecks()} onSyncChecks={() => void handleSyncChecks()} />
+    <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} dataUpdatedAt={overview.lastUpdatedAt} compact={route.view !== 'dashboard'} themeLabel={themePref} onCycleTheme={cycleTheme} onToggleAdminControls={() => setAdminControls(!adminControls)} onRunChecks={() => void handleRunChecks()} onSyncChecks={() => void handleSyncChecks()} />
     <FeedStatus />
 
-    <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />
+    {route.view === 'dashboard' && <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />}
 
     {route.view === 'dashboard' && <OpsOverviewDashboard overview={opsOverview} onOpenInfrastructure={() => go({ view: 'infrastructure' })} onOpenRecovery={() => go({ view: 'recovery' })} onOpenIncidents={() => openIncidents('open')} onOpenProxy={() => go({ view: 'proxy' })} onRefresh={() => invalidate(...CORE_KEYS, 'proxmox', 'recoveryPoints', 'blastRadius', 'backupArtifacts', 'dependencies', 'candidates', 'notificationPreview')} />}
 
@@ -313,15 +333,15 @@ export function App() {
 
     {route.view === 'admin' && adminControls && <AdminInventoryForms hosts={hosts} services={services} proxyBaseDomain={PROXY_BASE_DOMAIN} editHostId={route.editHostId} editServiceId={route.editServiceId} newKind={route.newKind} seedHostId={route.seedHostId} seedPort={route.seedPort} onSavedHost={showHost} onSavedService={showService} onCancelEdit={() => go({ view: 'admin' })} />}
 
-    {route.view === 'inventory' && <InventoryHostList hosts={visibleHosts} allHosts={hosts} services={services} selectedHostId={route.hostId} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowHost={showHost} onShowService={showService} onAddServiceForHost={addServiceForHost} onEditHost={editHost} onDeleteHost={(hostId) => void handleDeleteHost(hostId)} onClearFilters={clearInventoryFilters} onAddDevice={() => openAdminForNew('device')} />}
+    {route.view === 'inventory' && <InventoryHostList hosts={visibleHosts} allHosts={hosts} services={services} selectedHostId={route.hostId} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowHost={showHost} onShowService={showService} onAddServiceForHost={addServiceForHost} onEditHost={editHost} onDeleteHost={(hostId) => void handleDeleteHost(hostId)} onClearFilters={clearInventoryFilters} onAddDevice={() => openAdminForNew('device')} onSearchTag={searchByTag} />}
 
-    {route.view === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={route.serviceId} histories={histories} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void handleDeleteService(serviceId)} onClearFilters={clearInventoryFilters} onAddService={() => openAdminForNew('service')} />}
+    {route.view === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={route.serviceId} histories={histories} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void handleDeleteService(serviceId)} onClearFilters={clearInventoryFilters} onAddService={() => openAdminForNew('service')} onSearchTag={searchByTag} />}
 
     {route.view === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} />}
 
     {route.view === 'relationships' && <RelationshipsView adminControls={adminControls} services={services} dependencies={dependencies} blastRadius={blastRadius} selectedServiceId={route.serviceId} onShowService={showService} />}
 
-    {route.view === 'incidents' && <IncidentsView incidents={incidents} visibleIncidents={visibleIncidents} incidentFilter={route.incidentFilter} adminControls={adminControls} blastRadius={blastRadius} services={services} maintenanceWindows={maintenanceWindows} busy={busy} onIncidentFilterChange={(filter) => go({ view: 'incidents', incidentFilter: filter })} onResolveIncident={(incidentId) => void handleResolveIncident(incidentId)} onAcknowledgeIncident={(incidentId) => void handleAcknowledgeIncident(incidentId)} onCreateMaintenanceWindow={(window) => void handleCreateMaintenanceWindow(window)} onDeleteMaintenanceWindow={(windowId) => void handleDeleteMaintenanceWindow(windowId)} />}
+    {route.view === 'incidents' && <IncidentsView incidents={incidents} incidentFilter={route.incidentFilter} adminControls={adminControls} blastRadius={blastRadius} services={services} maintenanceWindows={maintenanceWindows} busy={busy} onIncidentFilterChange={(filter) => go({ view: 'incidents', incidentFilter: filter })} onResolveIncident={(incidentId) => void handleResolveIncident(incidentId)} onAcknowledgeIncident={(incidentId) => void handleAcknowledgeIncident(incidentId)} onCreateMaintenanceWindow={(window) => void handleCreateMaintenanceWindow(window)} onDeleteMaintenanceWindow={(windowId) => void handleDeleteMaintenanceWindow(windowId)} />}
 
     {route.view === 'containers' && <ContainersView docker={docker} busy={busy} onSync={() => void handleSyncDocker()} />}
 

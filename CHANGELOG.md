@@ -52,6 +52,13 @@ All notable changes to Homelab Ledger are documented here. The format follows
 - Destructive flows use an in-app confirm dialog (keeping the blast-radius
   detail) instead of `window.confirm`/`window.prompt`; resolving an incident
   and ending a maintenance window now ask for confirmation too
+- Timestamps render as relative times ("3h ago") in the operator's timezone
+  with the exact local time on hover, instead of raw SQLite UTC strings
+- The hero header collapses to a compact bar outside the dashboard, and the
+  four summary metric cards render on the dashboard only, so view content
+  starts above the fold
+- Review Queue "Edit source" is a real button (it was a clickable element
+  nested inside another button — unreachable by keyboard)
 
 ### Added
 
@@ -78,6 +85,25 @@ All notable changes to Homelab Ledger are documented here. The format follows
   plugin was installed but never loaded); favicon and page metadata
 - Metrics polling aborts stale requests when the timeframe changes, closing
   a race where an old response could overwrite a newer one
+- `limit`/`offset` pagination on `/api/incidents`, `/api/audit-log`, and
+  `/api/backup-artifacts` (defaults unchanged, caps enforced), with
+  "Load older" buttons in the incidents and audit views — history beyond the
+  first page is finally reachable
+- `POST /api/checks/:id/run` and a per-check "Run now" button: one manual
+  probe that updates service status and incidents exactly like a scheduled
+  pass
+- List filters: checks (text/status/kind/enabled-only), containers
+  (text/state/updates-only), audit log text filter, incident text search,
+  discovery candidate status tabs
+- Inventory surfaces data it always stored: tags as clickable chips (chip →
+  filtered search), a warranty chip on devices expiring within 60 days or
+  already expired, an editable environment field, dependency notes as graph
+  edge tooltips, and a copy button for the heartbeat `curl` snippet
+- Light theme with a persisted dark/light/system toggle; the entire palette
+  (charts included) moved to CSS variables
+- Accessibility: keyboard-operable inventory cards and graph nodes,
+  `prefers-reduced-motion` support, `aria-current` navigation, labels on
+  filter controls, and scroll-to-top on view changes
 
 ### Security
 

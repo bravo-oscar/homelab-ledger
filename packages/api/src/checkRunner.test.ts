@@ -219,6 +219,29 @@ describe('per-check intervals', () => {
   });
 });
 
+describe('runCheckById', () => {
+  it('runs one check, records its result, and updates the service like a scheduled pass', async () => {
+    const { runner, db } = await setup();
+    runner.registerCheckKind('single-down-test', async () => ({ status: 'down', message: 'manual probe failed' }));
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Single Run Service')").run();
+    const check = db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'single-down-test', 'x')").run(service.lastInsertRowid);
+
+    const result = await runner.runCheckById(Number(check.lastInsertRowid));
+    expect(result?.status).toBe('down');
+
+    const row = db.prepare('SELECT status FROM services WHERE id = ?').get(service.lastInsertRowid) as { status: string };
+    expect(row.status).toBe('down');
+    const incident = db.prepare('SELECT title FROM incidents').get() as { title: string };
+    expect(incident.title).toBe('Single Run Service is down');
+    expect((db.prepare('SELECT COUNT(*) AS count FROM check_results').get() as { count: number }).count).toBe(1);
+  });
+
+  it('returns null for a missing check', async () => {
+    const { runner } = await setup();
+    expect(await runner.runCheckById(9999)).toBeNull();
+  });
+});
+
 describe('syncUrlChecks tombstones', () => {
   it('does not recreate a derived check the operator deleted', async () => {
     const { runner, db } = await setup();

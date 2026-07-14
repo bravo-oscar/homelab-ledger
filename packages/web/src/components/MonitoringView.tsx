@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { NotificationPreviewPanel } from './NotificationPreviewPanel.js';
 import { Sparkline } from './Sparkline.js';
+import { When } from './When.js';
 import { invalidate } from '../lib/apiStore.js';
+import { copyText } from '../lib/clipboard.js';
 import { confirmDialog } from '../lib/dialogs.js';
 import { statusClass } from '../lib/ledgerUi.js';
 import { checkToForm } from '../lib/formMappers.js';
-import { deleteCheck, saveCheck, sendTestNotification, syncChecks, toggleCheck } from '../state/actions.js';
+import { toast } from '../lib/toast.js';
+import { deleteCheck, runCheckNow, saveCheck, sendTestNotification, syncChecks, toggleCheck } from '../state/actions.js';
 import { emptyCheck } from '../state/initialForms.js';
 import type { Check, NotificationPreview, Service } from '../types.js';
 
@@ -33,6 +36,10 @@ export function MonitoringView({ adminControls, services, checks, notificationPr
   const [checkForm, setCheckForm] = useState(emptyCheck);
   const [busy, setBusy] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [filterQuery, setFilterQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterKind, setFilterKind] = useState('all');
+  const [enabledOnly, setEnabledOnly] = useState(false);
 
   const editingCheck = editCheckId ? checks.find(check => check.id === editCheckId) ?? null : null;
   const seededKey = useRef('');
@@ -88,12 +95,33 @@ export function MonitoringView({ adminControls, services, checks, notificationPr
     if (result) setTestResult(result.delivered ? `Delivered: ${result.reason}` : `Not delivered: ${result.reason}`);
   }
 
+  async function handleRunNow(checkId: number) {
+    setBusy(`check-${checkId}`);
+    await runCheckNow(checkId);
+    setBusy(null);
+  }
+
+  async function handleCopyPing(check: Check) {
+    const copied = await copyText(`curl -fsS ${pingUrl(check)}`);
+    if (copied) toast.success('curl command copied.');
+    else toast.error('Clipboard blocked — select the snippet and copy manually.');
+  }
+
+  const trimmedQuery = filterQuery.trim().toLowerCase();
+  const filteredChecks = checks.filter(check => {
+    if (filterStatus !== 'all' && (check.last_status ?? 'unknown') !== filterStatus) return false;
+    if (filterKind !== 'all' && check.kind !== filterKind) return false;
+    if (enabledOnly && !check.enabled) return false;
+    if (trimmedQuery && ![check.service_name, check.target, check.kind].some(value => value.toLowerCase().includes(trimmedQuery))) return false;
+    return true;
+  });
+
   return <>
     {adminControls && <section className="gridTwo">
       <form className="panel form" onSubmit={submitCheck}><h2>{editCheckId ? 'Edit Check' : 'Add Check'}</h2><select value={checkForm.service_id} onChange={event => setCheckForm({ ...checkForm, service_id: event.target.value })} required><option value="">Choose service</option>{services.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}</select><div className="row"><select value={checkForm.kind} onChange={event => setCheckForm({ ...checkForm, kind: event.target.value })}><option value="http">http</option><option value="tcp">tcp</option><option value="smtp">smtp</option><option value="heartbeat">heartbeat</option></select><input placeholder={checkForm.kind === 'heartbeat' ? 'Ping window seconds (e.g. 90000 for daily job)' : 'Interval seconds'} value={checkForm.interval_seconds} onChange={event => setCheckForm({ ...checkForm, interval_seconds: event.target.value })} /></div><input placeholder={checkForm.kind === 'heartbeat' ? 'Leave blank to generate a ping token' : 'Target, e.g. https://host/health or 192.0.2.10:8006'} value={checkForm.target} onChange={event => setCheckForm({ ...checkForm, target: event.target.value })} required={checkForm.kind !== 'heartbeat'} /><label className="checkToggle"><input type="checkbox" checked={checkForm.enabled} onChange={event => setCheckForm({ ...checkForm, enabled: event.target.checked })} /> Enabled</label><div className="formActions"><button disabled={busy === 'save-check'}>{busy === 'save-check' ? 'Saving...' : editCheckId ? 'Save check' : 'Add check'}</button>{editCheckId && <button type="button" className="secondary" onClick={() => onRequestEditCheck(null)}>Cancel</button>}</div></form>
       <section className="panel"><div className="panelHeader"><h2>Monitoring Notes</h2><span>{checks.filter(check => check.enabled).length} enabled</span></div><p className="muted">HTTP checks validate reachability plus TLS. TCP/SMTP checks validate ports are reachable. Service status uses the worst current check, so one bad check still keeps attention on the service.</p>{adminControls && <button className="secondary" onClick={() => void handleSync()} disabled={busy === 'sync-checks'}>Sync derived checks</button>}</section>
     </section>}
     <NotificationPreviewPanel preview={notificationPreview} busy={false} onRefresh={() => invalidate('notificationPreview')} testBusy={busy === 'notifications-test'} testResult={testResult} onSendTest={() => void handleSendTest()} />
-    <section className="panel"><div className="panelHeader"><h2>Checks</h2><span>{checks.length} total</span></div><div className="checkList">{checks.map(check => <article className="checkCard" key={check.id}><div><div className="cardTitle"><strong>{check.service_name}</strong><span className={statusClass(check.last_status ?? 'unknown')}>{check.last_status ?? 'unknown'}</span>{typeof check.uptime_percent === 'number' && <span className="muted">{check.uptime_percent}% of last 50</span>}</div><span>{check.kind.toUpperCase()} · {check.kind === 'heartbeat' ? `window ${check.interval_seconds}s` : check.target}</span><span>{check.enabled ? 'enabled' : 'disabled'} · every {check.interval_seconds}s</span>{check.kind === 'heartbeat' && <span className="pingUrl">Ping URL: <code>{pingUrl(check)}</code> — add <code>curl -fsS {pingUrl(check)}</code> to the end of the job{check.last_ping_at ? ` · last ping ${check.last_ping_at}` : ' · never pinged'}</span>}{check.last_message && <p className="checkMessage">{check.last_message}</p>}{check.last_checked_at && <span>Last checked {check.last_checked_at}</span>}{latencyValues(check).filter(value => value !== null).length > 1 && check.kind !== 'heartbeat' && <div className="latencyTrend"><span className="muted">Latency trend (ms)</span><Sparkline values={latencyValues(check)} color="#8dc8ff" height={24} /></div>}</div>{adminControls && <div className="manageActions"><button className="secondary small" onClick={() => onRequestEditCheck(check.id)}>Edit</button><button className="secondary small" disabled={busy === `check-${check.id}`} onClick={() => void handleToggle(check.id)}>{check.enabled ? 'Disable' : 'Enable'}</button><button className="danger small" disabled={busy === `check-${check.id}`} onClick={() => void handleDelete(check)}>Delete</button></div>}</article>)}{checks.length === 0 && <p className="muted">No checks yet. Turn on Admin controls to sync checks or add one manually.</p>}</div></section>
+    <section className="panel"><div className="panelHeader"><h2>Checks</h2><span>{filteredChecks.length}/{checks.length} shown</span></div><div className="formActions"><input className="listSearch" aria-label="Filter checks" placeholder="Filter by service, target, kind..." value={filterQuery} onChange={event => setFilterQuery(event.target.value)} /><select aria-label="Check status filter" value={filterStatus} onChange={event => setFilterStatus(event.target.value)}><option value="all">All statuses</option><option value="healthy">Healthy</option><option value="degraded">Degraded</option><option value="down">Down</option><option value="unknown">Unknown</option></select><select aria-label="Check kind filter" value={filterKind} onChange={event => setFilterKind(event.target.value)}><option value="all">All kinds</option><option value="http">http</option><option value="tcp">tcp</option><option value="smtp">smtp</option><option value="heartbeat">heartbeat</option></select><label className="checkToggle"><input type="checkbox" checked={enabledOnly} onChange={event => setEnabledOnly(event.target.checked)} /> Enabled only</label></div><div className="checkList">{filteredChecks.map(check => <article className="checkCard" key={check.id}><div><div className="cardTitle"><strong>{check.service_name}</strong><span className={statusClass(check.last_status ?? 'unknown')}>{check.last_status ?? 'unknown'}</span>{typeof check.uptime_percent === 'number' && <span className="muted">{check.uptime_percent}% of last 50</span>}</div><span>{check.kind.toUpperCase()} · {check.kind === 'heartbeat' ? `window ${check.interval_seconds}s` : check.target}</span><span>{check.enabled ? 'enabled' : 'disabled'} · every {check.interval_seconds}s</span>{check.kind === 'heartbeat' && <span className="pingUrl">Ping URL: <code>{pingUrl(check)}</code> — add <code>curl -fsS {pingUrl(check)}</code> to the end of the job{check.last_ping_at ? <> · last ping <When value={check.last_ping_at} /></> : ' · never pinged'}</span>}{check.last_message && <p className="checkMessage">{check.last_message}</p>}{check.last_checked_at && <span>Last checked <When value={check.last_checked_at} /></span>}{latencyValues(check).filter(value => value !== null).length > 1 && check.kind !== 'heartbeat' && <div className="latencyTrend"><span className="muted">Latency trend (ms)</span><Sparkline values={latencyValues(check)} color="var(--chart-blue)" height={24} /></div>}</div><div className="manageActions">{check.kind === 'heartbeat' && <button className="secondary small" onClick={() => void handleCopyPing(check)}>Copy curl</button>}{adminControls && <>{check.kind !== 'heartbeat' && <button className="secondary small" disabled={busy === `check-${check.id}`} onClick={() => void handleRunNow(check.id)}>Run now</button>}<button className="secondary small" onClick={() => onRequestEditCheck(check.id)}>Edit</button><button className="secondary small" disabled={busy === `check-${check.id}`} onClick={() => void handleToggle(check.id)}>{check.enabled ? 'Disable' : 'Enable'}</button><button className="danger small" disabled={busy === `check-${check.id}`} onClick={() => void handleDelete(check)}>Delete</button></>}</div></article>)}{checks.length > 0 && filteredChecks.length === 0 && <p className="muted">No checks match this filter.</p>}{checks.length === 0 && <p className="muted">No checks yet. Turn on Admin controls to sync checks or add one manually.</p>}</div></section>
   </>;
 }

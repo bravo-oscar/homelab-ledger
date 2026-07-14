@@ -19,7 +19,7 @@ export function ReviewQueue({ groups, unconfiguredCount, adminControls, onOpenSe
     <div className="ticketGroupGrid">{groups.map(group => <div className="ticketGroup" key={group.label}>
       <h3>{group.label}</h3>
       <span>{group.items.length} item{group.items.length === 1 ? '' : 's'}</span>
-      {group.items.slice(0, 6).map(item => <button className="ticketMini clickable" key={`${group.label}-${item.service.id}-${item.issue}`} onClick={() => onOpenService(item.service.id)}><strong>{item.service.name}</strong><p>{item.issue}</p>{adminControls && <em onClick={(event) => { event.stopPropagation(); onEditService(item.service); }}>Edit source</em>}</button>)}
+      {group.items.slice(0, 6).map(item => <div className="ticketMiniRow" key={`${group.label}-${item.service.id}-${item.issue}`}><button className="ticketMini clickable" onClick={() => onOpenService(item.service.id)}><strong>{item.service.name}</strong><p>{item.issue}</p></button>{adminControls && <button className="secondary small" onClick={() => onEditService(item.service)}>Edit</button>}</div>)}
       {group.items.length === 0 && <p className="muted">Clear.</p>}
     </div>)}</div>
   </section>;

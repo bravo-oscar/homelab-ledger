@@ -26,7 +26,6 @@ function renderView(overrides: Partial<Parameters<typeof IncidentsView>[0]> = {}
   };
   render(<IncidentsView
     incidents={[incident]}
-    visibleIncidents={[incident]}
     incidentFilter="open"
     adminControls={true}
     blastRadius={[]}
