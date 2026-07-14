@@ -1,9 +1,10 @@
 # Extending Health Checks
 
 Health checks are dispatched through a kind → handler registry in
-`packages/api/src/checkRunner.ts`. The built-in kinds are `http`, `tcp`, and
-`smtp`; new kinds plug into the same incident lifecycle, history, and service
-status rollup without touching the runner.
+`packages/api/src/checkRunner.ts`. The built-in kinds are `http`, `tcp`,
+`smtp`, `heartbeat` (dead-man's-switch ping window), `ping` (system ping
+binary), and `dns` (A/AAAA resolution); new kinds plug into the same incident
+lifecycle, history, and service status rollup without touching the runner.
 
 ## The handler contract
 

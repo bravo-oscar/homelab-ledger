@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { Resolver } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -405,6 +407,48 @@ export function heartbeatStatus(lastPingAt: string | null | undefined, windowSec
 }
 
 registerCheckKind('heartbeat', async (check) => heartbeatStatus(check.last_ping_at, check.interval_seconds));
+
+// ICMP needs privileges Node doesn't have, so ping shells out to the system
+// binary. execFile uses no shell; the validation also rejects a leading '-'
+// so a target can never be parsed as a flag.
+export function isSafePingTarget(target: string): boolean {
+  return /^[a-zA-Z0-9][a-zA-Z0-9.:_-]*$/.test(target);
+}
+
+function pingOnce(host: string): Promise<{ timeMs: number | null }> {
+  const args = process.platform === 'darwin' ? ['-c', '1', '-t', '5', host] : ['-c', '1', '-W', '5', host];
+  return new Promise((resolvePing, rejectPing) => {
+    execFile('ping', args, { timeout: 8000 }, (error, stdout) => {
+      if (error) return rejectPing(new Error(`Ping ${host} failed: no reply`));
+      const match = /time[=<]([\d.]+)\s*ms/.exec(String(stdout));
+      resolvePing({ timeMs: match ? Number(match[1]) : null });
+    });
+  });
+}
+
+registerCheckKind('ping', async (check) => {
+  const host = check.target.trim();
+  if (!isSafePingTarget(host)) return { status: 'unknown', message: `Ping target "${host}" must be a plain hostname or IP` };
+  const result = await pingOnce(host);
+  return { status: 'healthy', message: `Ping reply from ${host}${result.timeMs !== null ? ` in ${result.timeMs}ms` : ''}` };
+});
+
+const dnsResolver = new Resolver({ timeout: 5000, tries: 1 });
+
+registerCheckKind('dns', async (check) => {
+  const name = check.target.trim();
+  try {
+    const addresses = await dnsResolver.resolve4(name);
+    return { status: 'healthy', message: `DNS A ${name} → ${addresses.slice(0, 3).join(', ')}${addresses.length > 3 ? '…' : ''}` };
+  } catch {
+    try {
+      const addresses = await dnsResolver.resolve6(name);
+      return { status: 'healthy', message: `DNS AAAA ${name} → ${addresses.slice(0, 3).join(', ')}` };
+    } catch (error) {
+      throw new Error(`DNS lookup failed for ${name}: ${error instanceof Error ? error.message : 'no records'}`);
+    }
+  }
+});
 
 async function runSingleCheck(check: CheckRow) {
   const started = Date.now();

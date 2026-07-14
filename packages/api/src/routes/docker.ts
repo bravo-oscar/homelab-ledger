@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { dockerHosts, imageRepoDigests, listContainers, type DockerContainer } from '../dockerClient.js';
 import { inMaintenanceWindow } from '../lib/maintenance.js';
 import { dispatchNotification } from '../lib/notifications.js';
+import { markSchedulerDone, markSchedulerStart } from '../lib/schedulerStatus.js';
 import { fetchRemoteDigest, localDigestFor, parseImageRef } from '../updateChecker.js';
 
 export type ScheduledDockerSyncHandle = { stop: () => void };
@@ -143,8 +144,13 @@ export function startScheduledDockerSync(intervalMs = Number(process.env.DOCKER_
   const sync = () => {
     if (running) return;
     running = true;
+    markSchedulerStart('docker-sync');
     syncDockerHosts()
-      .catch(error => console.error('scheduled docker sync failed', error))
+      .then(() => markSchedulerDone('docker-sync'))
+      .catch(error => {
+        console.error('scheduled docker sync failed', error);
+        markSchedulerDone('docker-sync', error);
+      })
       .finally(() => { running = false; });
   };
   const timer = setInterval(sync, intervalMs).unref();

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const checkKindSchema = z.enum(['http', 'tcp', 'smtp', 'heartbeat']);
+export const checkKindSchema = z.enum(['http', 'tcp', 'smtp', 'heartbeat', 'ping', 'dns']);
 
 export const checkInputSchema = z.object({
   service_id: z.number().int(),

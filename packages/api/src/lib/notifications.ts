@@ -68,6 +68,21 @@ export function buildProviderRequest(provider: string, url: string, notification
 
 export type DeliveryResult = { delivered: boolean; reason: string };
 
+// Every attempt on a configured setup (including dry runs and failures) is
+// recorded so delivery is queryable instead of vanishing into stderr. Wholly
+// unconfigured installs are not logged — every incident would otherwise
+// leave a row for a feature that's off.
+function recordDelivery(notification: OutboundNotification, provider: string, result: DeliveryResult) {
+  try {
+    db.prepare(`
+      INSERT INTO notification_log (severity, title, detail, source, provider, delivered, reason)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(notification.severity, notification.title, notification.detail, notification.source, provider, result.delivered ? 1 : 0, result.reason);
+  } catch (error) {
+    console.error('failed to record notification delivery', error);
+  }
+}
+
 // Deliver a single notification, respecting the safety defaults: nothing is
 // sent unless NOTIFICATIONS_ENABLED=true, a webhook URL is set, AND
 // NOTIFICATIONS_DRY_RUN=false. Failures are reported, never thrown — a dead
@@ -77,16 +92,23 @@ export async function deliverNotification(notification: OutboundNotification): P
   if (!config.enabled) return { delivered: false, reason: 'notifications disabled (NOTIFICATIONS_ENABLED!=true)' };
   const url = process.env.NOTIFICATION_WEBHOOK_URL;
   if (!url) return { delivered: false, reason: 'NOTIFICATION_WEBHOOK_URL is not set' };
-  if (config.dryRun) return { delivered: false, reason: 'dry run (set NOTIFICATIONS_DRY_RUN=false to send)' };
 
-  const request = buildProviderRequest(config.provider, url, notification);
-  try {
-    const response = await fetch(request.url, { ...request.init, signal: AbortSignal.timeout(8000) });
-    if (!response.ok) return { delivered: false, reason: `provider responded ${response.status} ${response.statusText}` };
-    return { delivered: true, reason: `sent via ${config.provider}` };
-  } catch (error) {
-    return { delivered: false, reason: error instanceof Error ? error.message : 'delivery failed' };
+  let result: DeliveryResult;
+  if (config.dryRun) {
+    result = { delivered: false, reason: 'dry run (set NOTIFICATIONS_DRY_RUN=false to send)' };
+  } else {
+    const request = buildProviderRequest(config.provider, url, notification);
+    try {
+      const response = await fetch(request.url, { ...request.init, signal: AbortSignal.timeout(8000) });
+      result = response.ok
+        ? { delivered: true, reason: `sent via ${config.provider}` }
+        : { delivered: false, reason: `provider responded ${response.status} ${response.statusText}` };
+    } catch (error) {
+      result = { delivered: false, reason: error instanceof Error ? error.message : 'delivery failed' };
+    }
   }
+  recordDelivery(notification, config.provider, result);
+  return result;
 }
 
 // Fire-and-forget wrapper for call sites inside the check runner that must

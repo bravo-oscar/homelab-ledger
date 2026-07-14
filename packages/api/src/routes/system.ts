@@ -1,9 +1,18 @@
+import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { db } from '../db.js';
+import { db, dbPath } from '../db.js';
 import { getCheckRunnerStatus } from '../checkRunner.js';
+import { notFound } from '../lib/httpErrors.js';
 import { pageParams, type PageQuery } from '../lib/pagination.js';
 import { buildNotificationPreview, deliverNotification, notificationConfig } from '../lib/notifications.js';
+import { schedulerStatuses } from '../lib/schedulerStatus.js';
+import { createSelfBackup, listSelfBackups, selfBackupDir } from '../lib/selfBackup.js';
 import { getProxmoxDashboard } from '../proxmoxClient.js';
+
+const packageInfo = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version?: string };
+
+const COUNTED_TABLES = ['hosts', 'services', 'checks', 'check_results', 'incidents', 'dependencies', 'recovery_points', 'backup_artifacts', 'audit_log', 'notification_log'] as const;
 
 export async function registerSystemRoutes(app: FastifyInstance, startedAt: number) {
   app.get('/health', async (_request, reply) => {
@@ -42,6 +51,52 @@ export async function registerSystemRoutes(app: FastifyInstance, startedAt: numb
   });
 
   app.get('/api/notifications/preview', async () => buildNotificationPreview());
+
+  app.get<{ Querystring: PageQuery }>('/api/notifications/history', async (request) => {
+    const { limit, offset } = pageParams(request.query, { limit: 100, maxLimit: 500 });
+    return db.prepare('SELECT * FROM notification_log ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?').all(limit, offset);
+  });
+
+  // The ledger's own health card: version, database size, row counts, and
+  // the last run of every background scheduler.
+  app.get('/api/system/info', async () => {
+    const counts: Record<string, number> = {};
+    for (const table of COUNTED_TABLES) {
+      counts[table] = (db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number }).count;
+    }
+    let dbSizeBytes: number | null = null;
+    try {
+      dbSizeBytes = statSync(dbPath).size;
+    } catch {
+      // In-memory or freshly-created databases may not stat cleanly.
+    }
+    const backups = listSelfBackups();
+    return {
+      version: packageInfo.version ?? 'unknown',
+      dbPath,
+      dbSizeBytes,
+      counts,
+      schedulers: { checks: getCheckRunnerStatus(), ...schedulerStatuses() },
+      backups: { count: backups.length, latest: backups[0] ?? null, dir: selfBackupDir() }
+    };
+  });
+
+  app.post('/api/system/backup', async (_request, reply) => {
+    const info = createSelfBackup();
+    reply.status(201);
+    return { ok: true, ...info };
+  });
+
+  app.get('/api/system/backups', async () => listSelfBackups());
+
+  app.get<{ Params: { name: string } }>('/api/system/backups/:name/download', async (request, reply) => {
+    const name = request.params.name;
+    // Membership in the real listing doubles as path-traversal protection.
+    if (!listSelfBackups().some(backup => backup.name === name)) throw notFound('Backup');
+    reply.header('content-type', 'application/octet-stream');
+    reply.header('content-disposition', `attachment; filename="${name}"`);
+    return reply.send(createReadStream(join(selfBackupDir(), name)));
+  });
 
   // Sends one test message through the configured provider. With dry run on
   // (the default) this only reports what WOULD happen, so it is always safe.

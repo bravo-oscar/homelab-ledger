@@ -8,7 +8,8 @@ import { jsonFetch } from './api.js';
 export type ResourceKey =
   | 'summary' | 'hosts' | 'services' | 'incidents' | 'checks' | 'candidates'
   | 'dependencies' | 'recoveryPoints' | 'backupArtifacts' | 'blastRadius'
-  | 'proxmox' | 'notificationPreview' | 'maintenanceWindows' | 'docker' | 'audit';
+  | 'proxmox' | 'notificationPreview' | 'maintenanceWindows' | 'docker' | 'audit'
+  | 'systemInfo' | 'notificationHistory';
 
 const RESOURCE_PATHS: Record<ResourceKey, string> = {
   summary: '/api/summary',
@@ -25,7 +26,9 @@ const RESOURCE_PATHS: Record<ResourceKey, string> = {
   notificationPreview: '/api/notifications/preview',
   maintenanceWindows: '/api/maintenance-windows',
   docker: '/api/docker/containers',
-  audit: '/api/audit-log'
+  audit: '/api/audit-log',
+  systemInfo: '/api/system/info',
+  notificationHistory: '/api/notifications/history'
 };
 
 // Keys the always-visible chrome depends on; the App shell auto-refreshes

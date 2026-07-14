@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
-import type { AuditEntry, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DockerContainersResponse, Host, Incident, MaintenanceWindow, NotificationPreview, ProxmoxDashboard, RecoveryPoint, Service, Summary } from './types.js';
+import type { AuditEntry, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DockerContainersResponse, Host, Incident, MaintenanceWindow, NotificationPreview, ProxmoxDashboard, RecoveryPoint, Service, Summary, SystemInfo } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
 import { AdminInventoryForms } from './components/AdminInventoryForms.js';
 import { AdminQuickActions } from './components/AdminQuickActions.js';
@@ -78,6 +78,7 @@ export function App() {
   const maintenanceWindows = useResource<MaintenanceWindow[]>('maintenanceWindows').data ?? [];
   const docker = useResource<DockerContainersResponse>('docker').data ?? null;
   const auditState = useResource<AuditEntry[]>('audit', { enabled: route.view === 'audit' });
+  const systemInfo = useResource<SystemInfo>('systemInfo').data ?? null;
   const overview = useStoreOverview();
 
   const metrics = useMetricsPolling({ active: route.view === 'metrics', timeframe: metricsTimeframe, autoRefresh: metricsAutoRefresh });
@@ -293,7 +294,7 @@ export function App() {
 
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
     <SideNav activeView={route.view} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(!navCollapsed)} onNavigate={(view) => view === 'inventory' ? showHost(null) : go({ view })} />
-    <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} dataUpdatedAt={overview.lastUpdatedAt} compact={route.view !== 'dashboard'} themeLabel={themePref} onCycleTheme={cycleTheme} onToggleAdminControls={() => setAdminControls(!adminControls)} onRunChecks={() => void handleRunChecks()} onSyncChecks={() => void handleSyncChecks()} />
+    <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} dataUpdatedAt={overview.lastUpdatedAt} version={systemInfo?.version ?? null} compact={route.view !== 'dashboard'} themeLabel={themePref} onCycleTheme={cycleTheme} onToggleAdminControls={() => setAdminControls(!adminControls)} onRunChecks={() => void handleRunChecks()} onSyncChecks={() => void handleSyncChecks()} />
     <FeedStatus />
 
     {route.view === 'dashboard' && <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />}

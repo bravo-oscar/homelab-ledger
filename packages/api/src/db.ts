@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import { type Migration, runMigrations } from './db/migrate.js';
 
-const dbPath = resolve(process.env.HOMELAB_LEDGER_DB ?? 'data/homelab-ledger.sqlite');
+export const dbPath = resolve(process.env.HOMELAB_LEDGER_DB ?? 'data/homelab-ledger.sqlite');
 mkdirSync(dirname(dbPath), { recursive: true });
 
 export const db = new DatabaseSync(dbPath);
@@ -263,6 +263,25 @@ const migrations: Migration[] = [
       );
 
       CREATE INDEX IF NOT EXISTS check_results_check_time ON check_results(check_id, checked_at);
+    `
+  },
+  {
+    version: 7,
+    name: 'notification_log',
+    sql: `
+      CREATE TABLE IF NOT EXISTS notification_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        severity TEXT NOT NULL DEFAULT 'info',
+        title TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT '',
+        delivered INTEGER NOT NULL DEFAULT 0,
+        reason TEXT NOT NULL DEFAULT ''
+      );
+
+      CREATE INDEX IF NOT EXISTS notification_log_time ON notification_log(created_at);
     `
   }
 ];

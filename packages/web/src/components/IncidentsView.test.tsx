@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { IncidentsView } from './IncidentsView.js';
 import type { Incident } from '../types.js';
 
@@ -41,9 +41,10 @@ function renderView(overrides: Partial<Parameters<typeof IncidentsView>[0]> = {}
 describe('IncidentsView', () => {
   it('renders open incidents with their ticket id and severity', () => {
     renderView();
-    expect(screen.getByText('Plex is down')).toBeTruthy();
+    const ticket = screen.getByText('Plex is down').closest('article');
+    expect(ticket).toBeTruthy();
     expect(screen.getByText('HL-0007')).toBeTruthy();
-    expect(screen.getByText('critical')).toBeTruthy();
+    expect(within(ticket as HTMLElement).getByText('critical')).toBeTruthy();
   });
 
   it('wires resolve and acknowledge actions to the incident id', () => {

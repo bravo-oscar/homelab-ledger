@@ -1,34 +1,38 @@
-# Project: Homelab Ledger Phase 8 — UI Foundation & Polish
+# Project: Homelab Ledger Phase 9 — Operational Depth
 
-Goal: the daily console feels like a product — linkable, live, consistent,
-accessible. Plan: `docs/phase-8-plan.md`.
+Goal: the ledger practices what it preaches — its own recovery story, richer
+checks, incidents as a system of record. Plan: `docs/phase-8-plan.md` (Phase 9
+section). Phase 8 shipped in 04ea780 + 6eed852.
 
-## Progress
-- [x] Step 1 (8a): URL routing — hand-rolled codec + history hook, all 15 views, selection/filter/edit deep links -> Status: Done
-- [x] Step 2 (8a): Per-endpoint data store — independent loading/error per key, targeted invalidation, 60s visible-tab auto-refresh, stale-beats-blank -> Status: Done
-- [x] Step 3 (8b): Toast system + promise-based confirm/prompt dialogs; all window.confirm/prompt sites replaced; new confirms for resolve-incident and end-maintenance-window -> Status: Done
-- [x] Step 4 (8a): App split — main.tsx bootstrap-only; App.tsx shell; forms own their state in seven views -> Status: Done
-- [x] Step 5 (8a): Tooling — vite.config.ts (dev proxy + Fast Refresh + vitest jsdom), dep hygiene, favicon/meta, ErrorBoundary, FeedStatus, localStorage prefs, abortable metrics polling -> Status: Done
-- [x] Step 6: Component test harness (jsdom + Testing Library) -> Status: Done
-- [x] Step 7 (8c): API limit/offset (incidents/audit/artifacts) + POST /api/checks/:id/run; Load-older (incidents, audit); list filters (checks, containers, audit, incidents, candidates); relative timestamps (When component); tags chips + warranty chip + environment field + graph edge notes + heartbeat copy + per-check Run now -> Status: Done
-- [x] Step 8 (8d): CSS variables + light theme + dark/light/system toggle (charts follow via --chart-* tokens); keyboard cards/graph nodes; ReviewQueue nested-interactive fix; aria-current nav + aria-hidden glyphs; reduced motion; compact header outside dashboard; metric cards dashboard-only -> Status: Done
+## Progress (9a — this sprint)
+- [x] Step 1: Ledger self-backup — VACUUM INTO snapshots (boot + daily), prune to keep-count, POST /api/system/backup, list/download routes, Monitoring UI, restore drill in docs/deployment.md -> Status: Done
+- [x] Step 2: JSON import — POST /api/import/json (empty-or-replace, id-preserving, FK-checked before commit, heartbeat tokens regenerated), Restore panel under Bulk Import -> Status: Done
+- [x] Step 3: ping + dns check kinds on the registry (arg-safe ping target validation; resolver timeout); kind selects + extending-checks doc updated -> Status: Done
+- [x] Step 4: Incident CRUD — manual create (notifies), PATCH, reopen, unacknowledge + IncidentsView form/buttons -> Status: Done
+- [x] Step 5: Notification delivery history — migration v7 notification_log, recorded in deliverNotification (configured installs only), GET /api/notifications/history, retention sweep, Monitoring panel -> Status: Done
+- [x] Step 6: /api/system/info (version, DB size, counts, scheduler last-runs via new schedulerStatus registry) + Ledger System panel + header version + compose healthcheck -> Status: Done
+
+## Remaining for 9b
+- [ ] SSH check kinds (disk free, systemd unit) — needs key-setup docs and hang-safety; deferred deliberately
+- [ ] Notifications v2: email (SMTP) + Telegram providers, per-severity routing, quiet hours, optional daily digest
+- [ ] Data-model hygiene: WORKLOAD_TIER*_VMIDS → host fields, criticality/exposure enums, audit entity ids + field diffs
+- [ ] Docker ↔ inventory linking (host FK instead of free-text label)
+- [ ] Discovery v2: background scan job, scheduled re-scan + disappeared detection, hostname resolution, create-service-from-candidate
+- [ ] Optional Prometheus /metrics
 
 ## QA
-- 153 tests pass (70 api / 83 web), typecheck + builds clean.
-- Live smoke on the built app: incidents/audit pagination params, run-now on
-  the demo check (real HTTP probe, correct degraded/INSECURE_HTTP result,
-  404 on unknown id), SPA deep links still served.
-- Not verified headlessly (do a browser pass): light theme rendering across
-  views, keyboard-only walkthrough, an axe scan. Deliberately deferred:
-  breakpoint consolidation (visual-risk without a browser), visible-label
-  form redesign (aria-labels added instead), programmatic focus-on-navigate
-  (scroll reset only — focusing main steals keyboard context).
+- 162 tests pass (79 api / 83 web; 9 new), typecheck + builds clean.
+- Live smoke on the built app: boot-time self-backup created (system info
+  shows it + scheduler statuses), manual snapshot + full-size download,
+  manual incident create→resolve→reopen, a real ping check
+  ("Ping reply from 127.0.0.1 in 0.05ms"), export → replace-restore
+  roundtrip preserving inventory.
+- Exit criteria still owed: a restore drill on the lab box (doc is written;
+  do it once for real), and "reaches a phone" needs NOTIFICATIONS_DRY_RUN
+  off against a real provider.
 
 ## State/Context
 - Repo: /Users/bobaker/_DEV/homelab-ledger/homelab-ledger
-- Branch: main (Phase 8c+8d changes uncommitted; 8a+8b committed as 04ea780)
+- Branch: main (Phase 9a uncommitted)
 - Last update: 2026-07-13
-- Phase 8 is functionally complete pending the browser pass above.
-- Next per docs/phase-8-plan.md: Phase 9 (ledger self-backup/restore, JSON
-  import, new check kinds, incident CRUD, notifications v2, observability).
 - Blockers: None.

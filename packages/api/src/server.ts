@@ -8,6 +8,7 @@ import { db, migrate, seed } from './db.js';
 import { startScheduledChecks } from './checkRunner.js';
 import { loggerConfig } from './lib/logger.js';
 import { startRetentionSweeper } from './lib/retention.js';
+import { startScheduledSelfBackup } from './lib/selfBackup.js';
 import { recordAudit } from './lib/audit.js';
 import { registerBackupRoutes, startScheduledBackupSync } from './routes/backup.js';
 import { registerCheckRoutes } from './routes/checks.js';
@@ -137,6 +138,7 @@ async function startServer() {
   const scheduledBackupSync = startScheduledBackupSync();
   const retentionSweeper = startRetentionSweeper();
   const dockerSync = startScheduledDockerSync();
+  const selfBackup = startScheduledSelfBackup();
 
   const port = Number(process.env.PORT ?? 4010);
   const host = process.env.HOST ?? '127.0.0.1';
@@ -146,6 +148,7 @@ async function startServer() {
     scheduledBackupSync?.stop();
     retentionSweeper?.stop();
     dockerSync?.stop();
+    selfBackup?.stop();
     await app.close();
     db.close();
   };

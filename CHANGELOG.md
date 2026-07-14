@@ -6,6 +6,35 @@ All notable changes to Homelab Ledger are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (Phase 9: operational depth)
+
+- The ledger backs itself up: `VACUUM INTO` snapshots at boot and daily
+  (`LEDGER_BACKUP_DIR`, `LEDGER_BACKUP_INTERVAL_MS`, `LEDGER_BACKUP_KEEP`),
+  `POST /api/system/backup`, snapshot listing/download, a "Back up ledger
+  now" button on Monitoring → Ledger System, and a documented restore drill
+  in `docs/deployment.md`
+- `POST /api/import/json` closes the export loop: a `/api/export` snapshot
+  restores into a fresh install (or over an existing one with
+  `?replace=true`) with IDs and cross-references preserved and integrity
+  verified before commit; redacted heartbeat tokens are regenerated. Paired
+  "Restore From JSON Export" panel under Bulk Import
+- New check kinds on the plugin registry: `ping` (system ping binary,
+  argument-safe target validation) and `dns` (A/AAAA resolution with a 5s
+  timeout)
+- Manual incident lifecycle: `POST /api/incidents` (operator-opened
+  incidents notify like automatic ones), `PATCH` for title/severity/notes,
+  reopen, and unacknowledge — plus the matching form and buttons on the
+  Incidents view
+- Notification delivery history: every attempt on a configured provider
+  (including dry runs and failures) lands in `notification_log`
+  (migration v7), queryable via `GET /api/notifications/history`, shown on
+  the Monitoring view, and pruned by retention
+  (`NOTIFICATION_LOG_RETENTION_DAYS`, default 90)
+- `GET /api/system/info`: app version, database size, row counts, last run
+  and last error of every background scheduler, and self-backup status —
+  surfaced as the Ledger System panel and a version stamp in the header
+- Docker Compose healthcheck stanza
+
 ### Fixed
 
 - The scheduler now honors per-check `interval_seconds`: a check runs only

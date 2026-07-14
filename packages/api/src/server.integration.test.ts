@@ -47,6 +47,10 @@ afterEach(async () => {
   delete process.env.DISABLE_SCHEDULER;
   delete process.env.SEED_DEMO_DATA;
   delete process.env.CORS_ALLOWED_ORIGINS;
+  delete process.env.LEDGER_BACKUP_DIR;
+  delete process.env.NOTIFICATIONS_ENABLED;
+  delete process.env.NOTIFICATION_WEBHOOK_URL;
+  delete process.env.NOTIFICATIONS_DRY_RUN;
 });
 
 async function jsonInject<T>(app: FastifyInstance, path: string, init?: { method?: string; body?: unknown }): Promise<{ statusCode: number; body: T }> {
@@ -215,6 +219,112 @@ describe('API integration smoke', () => {
     expect(['down', 'healthy']).toContain(run.body.status);
 
     expect((await jsonInject(api.app, '/api/checks/9999/run', { method: 'POST' })).statusCode).toBe(404);
+  });
+
+  it('self-backup: snapshot, list, download, and system info', async () => {
+    process.env.LEDGER_BACKUP_DIR = join(tmpdir(), `hl-backups-${Date.now()}`);
+    const api = await startApi();
+    await jsonInject(api.app, '/api/hosts', { method: 'POST', body: { name: 'backup-host' } });
+
+    const created = await jsonInject<{ ok: boolean; name: string; sizeBytes: number }>(api.app, '/api/system/backup', { method: 'POST' });
+    expect(created.statusCode).toBe(201);
+    expect(created.body.sizeBytes).toBeGreaterThan(0);
+
+    const listed = await jsonInject<Array<{ name: string }>>(api.app, '/api/system/backups');
+    expect(listed.body.some(backup => backup.name === created.body.name)).toBe(true);
+
+    const download = await api.app.inject({ method: 'GET', url: `/api/system/backups/${created.body.name}/download` });
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-type']).toContain('application/octet-stream');
+    expect(download.rawPayload.length).toBe(created.body.sizeBytes);
+    expect((await api.app.inject({ method: 'GET', url: '/api/system/backups/../../etc/passwd/download' })).statusCode).toBe(404);
+
+    const info = await jsonInject<{ version: string; counts: Record<string, number>; backups: { count: number } }>(api.app, '/api/system/info');
+    expect(info.statusCode).toBe(200);
+    expect(info.body.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(info.body.counts.hosts).toBe(1);
+    expect(info.body.backups.count).toBeGreaterThanOrEqual(1);
+
+    await rm(process.env.LEDGER_BACKUP_DIR!, { recursive: true, force: true });
+  });
+
+  it('JSON import restores an export into a fresh install and regenerates heartbeat tokens', async () => {
+    const source = await startApi();
+    const host = await jsonInject<{ id: number }>(source.app, '/api/hosts', { method: 'POST', body: { name: 'restore-host' } });
+    const service = await jsonInject<{ id: number }>(source.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'restore-service', url: 'http://restore.local/' } });
+    const upstream = await jsonInject<{ id: number }>(source.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'restore-upstream' } });
+    await jsonInject(source.app, '/api/dependencies', { method: 'POST', body: { service_id: service.body.id, depends_on_service_id: upstream.body.id, notes: 'restore dep' } });
+    const heartbeat = await jsonInject<{ id: number; target: string }>(source.app, '/api/checks', { method: 'POST', body: { service_id: service.body.id, kind: 'heartbeat', interval_seconds: 3600 } });
+    await jsonInject(source.app, '/api/recovery-points', { method: 'POST', body: { service_id: service.body.id, label: 'restore-proof', kind: 'snapshot' } });
+    const exported = await jsonInject<Record<string, unknown>>(source.app, '/api/export');
+
+    const target = await startApi();
+    const conflictTest = await jsonInject(target.app, '/api/hosts', { method: 'POST', body: { name: 'pre-existing' } });
+    expect(conflictTest.statusCode).toBe(201);
+    expect((await jsonInject(target.app, '/api/import/json', { method: 'POST', body: exported.body })).statusCode).toBe(409);
+
+    const replaced = await jsonInject<{ ok: boolean; imported: Record<string, number>; heartbeatTokensRegenerated: number }>(target.app, '/api/import/json?replace=true', { method: 'POST', body: exported.body });
+    expect(replaced.statusCode).toBe(200);
+    expect(replaced.body.imported.hosts).toBe(1);
+    expect(replaced.body.imported.services).toBe(2);
+    expect(replaced.body.imported.dependencies).toBe(1);
+    expect(replaced.body.heartbeatTokensRegenerated).toBe(1);
+
+    const hosts = await jsonInject<Array<{ name: string }>>(target.app, '/api/hosts');
+    expect(hosts.body.map(item => item.name)).toEqual(['restore-host']);
+    const deps = await jsonInject<Array<{ service_name: string; depends_on_service_name: string }>>(target.app, '/api/dependencies');
+    expect(deps.body[0].service_name).toBe('restore-service');
+
+    // Regenerated token is fresh, valid, and different from the original.
+    type CheckRowOut = { id: number; kind: string; target: string };
+    const checks = await jsonInject<CheckRowOut[]>(target.app, '/api/checks');
+    const restoredHeartbeat = checks.body.find(item => item.kind === 'heartbeat')!;
+    expect(restoredHeartbeat.target.startsWith('hb_')).toBe(true);
+    expect(restoredHeartbeat.target).not.toBe('hb_redacted');
+    expect(restoredHeartbeat.target).not.toBe(heartbeat.body.target);
+    expect((await jsonInject(target.app, `/api/ping/${restoredHeartbeat.target}`)).statusCode).toBe(200);
+  });
+
+  it('supports manual incident lifecycle: create, edit, reopen, unacknowledge', async () => {
+    const api = await startApi();
+    const created = await jsonInject<{ id: number; status: string; severity: string }>(api.app, '/api/incidents', { method: 'POST', body: { title: 'Power blip in rack', severity: 'critical', notes: 'UPS caught it.' } });
+    expect(created.statusCode).toBe(201);
+    expect(created.body.status).toBe('open');
+
+    expect((await jsonInject(api.app, '/api/incidents', { method: 'POST', body: { severity: 'critical' } })).statusCode).toBe(400);
+    expect((await jsonInject(api.app, '/api/incidents', { method: 'POST', body: { title: 'x', severity: 'nuclear' } })).statusCode).toBe(400);
+
+    const patched = await jsonInject<{ severity: string; title: string }>(api.app, `/api/incidents/${created.body.id}`, { method: 'PATCH', body: { severity: 'warning' } });
+    expect(patched.body.severity).toBe('warning');
+    expect(patched.body.title).toBe('Power blip in rack');
+
+    await jsonInject(api.app, `/api/incidents/${created.body.id}/acknowledge`, { method: 'POST' });
+    await jsonInject(api.app, `/api/incidents/${created.body.id}/unacknowledge`, { method: 'POST' });
+    const afterUnack = (await jsonInject<Array<{ id: number; acknowledged_at: string | null }>>(api.app, '/api/incidents')).body.find(item => item.id === created.body.id)!;
+    expect(afterUnack.acknowledged_at).toBeNull();
+
+    expect((await jsonInject(api.app, `/api/incidents/${created.body.id}/reopen`, { method: 'POST' })).statusCode).toBe(400);
+    await jsonInject(api.app, `/api/incidents/${created.body.id}/resolve`, { method: 'POST' });
+    expect((await jsonInject(api.app, `/api/incidents/${created.body.id}/reopen`, { method: 'POST' })).statusCode).toBe(200);
+    const reopened = (await jsonInject<Array<{ id: number; status: string }>>(api.app, '/api/incidents')).body.find(item => item.id === created.body.id)!;
+    expect(reopened.status).toBe('open');
+
+    expect((await jsonInject(api.app, '/api/incidents/9999', { method: 'PATCH', body: { title: 'x' } })).statusCode).toBe(404);
+    expect((await jsonInject(api.app, '/api/incidents/9999/reopen', { method: 'POST' })).statusCode).toBe(404);
+  });
+
+  it('records configured notification attempts in the delivery history', async () => {
+    process.env.NOTIFICATIONS_ENABLED = 'true';
+    process.env.NOTIFICATION_WEBHOOK_URL = 'http://127.0.0.1:9/webhook';
+    process.env.NOTIFICATIONS_DRY_RUN = 'true';
+    const api = await startApi();
+
+    await jsonInject(api.app, '/api/notifications/test', { method: 'POST' });
+    const history = await jsonInject<Array<{ title: string; delivered: number; reason: string; provider: string }>>(api.app, '/api/notifications/history');
+    expect(history.statusCode).toBe(200);
+    expect(history.body.length).toBeGreaterThanOrEqual(1);
+    expect(history.body[0].delivered).toBe(0);
+    expect(history.body[0].reason).toContain('dry run');
   });
 
   it('scopes CORS to localhost plus the explicit allowlist', async () => {

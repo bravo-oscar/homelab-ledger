@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { badRequest, requiredString } from '../lib/httpErrors.js';
 import { pageParams, type PageQuery } from '../lib/pagination.js';
+import { markSchedulerDone, markSchedulerStart } from '../lib/schedulerStatus.js';
 import { getProxmoxDashboard } from '../proxmoxClient.js';
 
 type BackupSourceInput = {
@@ -146,9 +147,14 @@ export function startScheduledBackupSync(intervalMs = Number(process.env.BACKUP_
   const sync = () => {
     if (running) return;
     running = true;
+    markSchedulerStart('backup-sync');
     Promise.resolve()
       .then(() => syncProxmoxSource(upsertDefaultProxmoxSource()))
-      .catch(error => console.error('scheduled backup sync failed', error))
+      .then(() => markSchedulerDone('backup-sync'))
+      .catch(error => {
+        console.error('scheduled backup sync failed', error);
+        markSchedulerDone('backup-sync', error);
+      })
       .finally(() => { running = false; });
   };
   const timer = setInterval(sync, intervalMs).unref();

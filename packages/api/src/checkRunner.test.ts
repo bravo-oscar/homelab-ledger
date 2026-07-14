@@ -260,6 +260,33 @@ describe('syncUrlChecks tombstones', () => {
   });
 });
 
+describe('ping and dns kinds', () => {
+  it('registers both new kinds', async () => {
+    const { runner } = await setup();
+    expect(runner.registeredCheckKinds()).toEqual(expect.arrayContaining(['ping', 'dns']));
+  });
+
+  it('rejects unsafe ping targets without spawning anything', async () => {
+    const { runner, db } = await setup();
+    const service = db.prepare("INSERT INTO services (name) VALUES ('Ping Service')").run();
+    const check = db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'ping', '-c 100000 evil')").run(service.lastInsertRowid);
+
+    const result = await runner.runCheckById(Number(check.lastInsertRowid));
+    expect(result?.status).toBe('unknown');
+    expect(result?.message).toContain('must be a plain hostname or IP');
+  });
+
+  it('validates target shapes for ping', async () => {
+    const { runner } = await setup();
+    expect(runner.isSafePingTarget('192.168.1.1')).toBe(true);
+    expect(runner.isSafePingTarget('nas.local')).toBe(true);
+    expect(runner.isSafePingTarget('fe80::1')).toBe(true);
+    expect(runner.isSafePingTarget('-c')).toBe(false);
+    expect(runner.isSafePingTarget('host name')).toBe(false);
+    expect(runner.isSafePingTarget('host;rm')).toBe(false);
+  });
+});
+
 describe('isTlsFailure', () => {
   it('classifies certificate failures as TLS and plain unreachability as not', async () => {
     const { runner } = await setup();

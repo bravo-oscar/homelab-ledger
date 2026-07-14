@@ -15,7 +15,9 @@ const FEED_LABELS: Record<string, string> = {
   notificationPreview: 'notification preview',
   maintenanceWindows: 'maintenance windows',
   docker: 'Docker connector',
-  audit: 'audit log'
+  audit: 'audit log',
+  systemInfo: 'system info',
+  notificationHistory: 'notification history'
 };
 
 // Replaces the old single error banner: failing feeds are named, everything

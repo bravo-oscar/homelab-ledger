@@ -3,7 +3,7 @@ import { invalidate } from '../lib/apiStore.js';
 import { toast, toastError } from '../lib/toast.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from '../lib/formPayloads.js';
 import type { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyService } from './initialForms.js';
-import type { DependencyStarterPackResult, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, NotificationTestResult, Service } from '../types.js';
+import type { DependencyStarterPackResult, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, JsonImportResult, NotificationTestResult, SelfBackupInfo, Service } from '../types.js';
 
 type HostForm = typeof emptyHost;
 type ServiceForm = typeof emptyService;
@@ -143,6 +143,67 @@ export async function runCheckNow(id: number): Promise<boolean> {
   } catch (error) {
     toastError(error, 'Failed to run check');
     return false;
+  }
+}
+
+export async function createIncident(input: { title: string; severity: string; service_id: number | null; notes: string }): Promise<boolean> {
+  try {
+    await jsonFetch('/api/incidents', { method: 'POST', body: JSON.stringify(input) });
+    toast.success('Incident opened.');
+    invalidate('incidents', 'summary');
+    return true;
+  } catch (error) {
+    toastError(error, 'Failed to open incident');
+    return false;
+  }
+}
+
+export async function reopenIncident(id: number): Promise<boolean> {
+  try {
+    await jsonFetch(`/api/incidents/${id}/reopen`, { method: 'POST' });
+    toast.success('Incident reopened.');
+    invalidate('incidents', 'summary');
+    return true;
+  } catch (error) {
+    toastError(error, 'Failed to reopen incident');
+    return false;
+  }
+}
+
+export async function unacknowledgeIncident(id: number): Promise<boolean> {
+  try {
+    await jsonFetch(`/api/incidents/${id}/unacknowledge`, { method: 'POST' });
+    toast.success('Acknowledgement cleared.');
+    invalidate('incidents');
+    return true;
+  } catch (error) {
+    toastError(error, 'Failed to clear acknowledgement');
+    return false;
+  }
+}
+
+export async function runSelfBackup(): Promise<boolean> {
+  try {
+    const result = await jsonFetch<SelfBackupInfo & { ok: boolean }>('/api/system/backup', { method: 'POST' });
+    toast.success(`Snapshot written: ${result.name}.`);
+    invalidate('systemInfo');
+    return true;
+  } catch (error) {
+    toastError(error, 'Failed to create ledger snapshot');
+    return false;
+  }
+}
+
+export async function importJsonExport(data: unknown, replace: boolean): Promise<JsonImportResult | null> {
+  try {
+    const result = await jsonFetch<JsonImportResult>(`/api/import/json${replace ? '?replace=true' : ''}`, { method: 'POST', body: JSON.stringify(data) });
+    const total = Object.values(result.imported).reduce((sum, count) => sum + count, 0);
+    toast.success(`Restored ${total} record(s).${result.heartbeatTokensRegenerated ? ` ${result.heartbeatTokensRegenerated} heartbeat token(s) regenerated — update the cron lines.` : ''}`);
+    invalidate('hosts', 'services', 'checks', 'incidents', 'dependencies', 'recoveryPoints', 'backupArtifacts', 'blastRadius', 'candidates', 'summary', 'systemInfo');
+    return result;
+  } catch (error) {
+    toastError(error, 'Failed to import JSON export');
+    return null;
   }
 }
 

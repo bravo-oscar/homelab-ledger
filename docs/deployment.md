@@ -27,6 +27,31 @@ without one works). `HOST`, `PORT`, and `HOMELAB_LEDGER_DB` are pinned in
 deployments start with an empty ledger; set `SEED_DEMO_DATA=true` in `.env`
 before the first boot if you want the demo inventory.
 
+## Ledger self-backup and restore
+
+The ledger snapshots its own SQLite database with `VACUUM INTO`: once at every
+boot and then daily (`LEDGER_BACKUP_INTERVAL_MS`, 0 disables), into
+`LEDGER_BACKUP_DIR` (default `data/backups`, inside the Docker volume for
+compose deployments), keeping the newest `LEDGER_BACKUP_KEEP` (default 7).
+Snapshot now / download from **Monitoring → Ledger System** (admin), or
+`POST /api/system/backup` / `GET /api/system/backups`.
+
+To restore onto the same or a new machine, either:
+
+1. **File restore** — stop the service, copy a snapshot over the database
+   (`cp data/backups/homelab-ledger-<stamp>.sqlite data/homelab-ledger.sqlite`,
+   removing any leftover `-wal`/`-shm` files), start the service. Snapshots
+   are complete databases; nothing else is needed.
+2. **JSON restore** — on a fresh install, upload an Export JSON file under
+   **Bulk Import → Restore From JSON Export** (or
+   `POST /api/import/json`, add `?replace=true` to overwrite existing data).
+   IDs and cross-references are preserved. Heartbeat ping tokens are
+   regenerated (exports redact them) — update the cron lines afterwards.
+
+Copy `LEDGER_BACKUP_DIR` off the machine on your own schedule (rsync, PBS,
+whatever you trust) — a backup on the same disk protects against mistakes,
+not hardware.
+
 ## Direct Node service in an Ubuntu LXC
 
 ```bash
