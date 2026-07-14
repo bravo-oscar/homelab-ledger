@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkToForm, hostToForm, serviceToForm } from './formMappers.js';
+import { checkToForm, hostToForm, seedServiceFormForHost, serviceToForm } from './formMappers.js';
 import type { Check, Host, Service } from '../types.js';
 
 describe('formMappers', () => {
@@ -37,5 +37,16 @@ describe('formMappers', () => {
   it('maps checks to editable form state', () => {
     const check: Check = { id: 1, service_id: 7, service_name: 'API', service_status: 'healthy', kind: 'http', target: 'https://api/health', interval_seconds: 60, enabled: 0 };
     expect(checkToForm(check)).toEqual({ service_id: '7', kind: 'http', target: 'https://api/health', interval_seconds: '60', enabled: false });
+  });
+
+  it('seeds a web service form from a host with an HTTP(S) port', () => {
+    const host: Host = { id: 4, name: 'NAS', hostname: 'nas.local', ip_address: '192.168.1.30', kind: 'nas', environment: 'homelab', criticality: 'high', notes: '' };
+    expect(seedServiceFormForHost(host, 443)).toMatchObject({ host_id: '4', name: 'NAS HTTPS', kind: 'web', url: 'https://nas.local', port: '443' });
+    expect(seedServiceFormForHost(host, 80)).toMatchObject({ name: 'NAS HTTP', url: 'http://nas.local', port: '80' });
+  });
+
+  it('seeds a generic service form when no web port is given', () => {
+    const host: Host = { id: 4, name: 'Switch', kind: 'switch', environment: 'homelab', criticality: 'normal', notes: '' };
+    expect(seedServiceFormForHost(host)).toMatchObject({ host_id: '4', name: 'Switch service', kind: 'tcp', url: '', port: '' });
   });
 });

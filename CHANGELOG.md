@@ -40,6 +40,18 @@ All notable changes to Homelab Ledger are documented here. The format follows
   error returned 400 with the raw internal message
 - Docker Compose deployments start with an empty ledger
   (`SEED_DEMO_DATA` defaults to `false` there); local dev still seeds demo data
+- Web app rebuilt on URL routing: every view, inventory selection, filter,
+  and edit flow is now a shareable URL that survives refresh
+  (`/inventory/service/12?status=down`, `/admin?service=12`,
+  `/monitoring?check=7`), and browser back/forward work
+- Data loading is per-endpoint with targeted refetch after each mutation
+  instead of refetching all 14 endpoints; a failing connector no longer
+  blanks the app (its panel keeps the last data and the failing feed is named
+  in a retry strip); core data auto-refreshes every 60s while the tab is
+  visible, with a "data as of" stamp in the header
+- Destructive flows use an in-app confirm dialog (keeping the blast-radius
+  detail) instead of `window.confirm`/`window.prompt`; resolving an incident
+  and ending a maintenance window now ask for confirmation too
 
 ### Added
 
@@ -55,6 +67,17 @@ All notable changes to Homelab Ledger are documented here. The format follows
 - `.env.example` now documents `ALLOW_INSECURE_TLS`, `CHECK_CONCURRENCY`,
   `PROXY_BASE_DOMAIN`, `CORS_ALLOWED_ORIGINS`, and
   `PFSENSE_SAMPLE_RETENTION_DAYS`
+- Toast notifications for every action's success or failure, replacing the
+  single global error banner and scattered inline status strings
+- UI error boundary (a render bug shows a recoverable panel instead of a
+  white screen) and persisted UI preferences (nav collapsed, admin mode,
+  metrics timeframe/auto-refresh, proxy planner inputs)
+- Component test harness (jsdom + Testing Library) with tests for the route
+  codec, data store, toasts, dialogs, and the incidents view
+- Vite dev proxy for `/api` and React Fast Refresh via `vite.config.ts` (the
+  plugin was installed but never loaded); favicon and page metadata
+- Metrics polling aborts stale requests when the timeframe changes, closing
+  a race where an old response could overwrite a newer one
 
 ### Security
 

@@ -1,9 +1,24 @@
 import type { Check, Host, Service } from '../types.js';
-import type { emptyCheck, emptyHost, emptyService } from '../state/initialForms.js';
+import { emptyService, type emptyCheck, type emptyHost } from '../state/initialForms.js';
 
 type HostForm = typeof emptyHost;
 type ServiceForm = typeof emptyService;
 type CheckForm = typeof emptyCheck;
+
+// Pre-fills the Add Service form for a device, optionally seeded from a
+// discovered open port (80/443 imply a web service and a probe URL).
+export function seedServiceFormForHost(host: Host, seedPort?: number | null): ServiceForm {
+  const isHttps = seedPort === 443;
+  const isHttp = seedPort === 80 || seedPort === 443;
+  return {
+    ...emptyService,
+    host_id: String(host.id),
+    name: isHttp ? `${host.name} ${isHttps ? 'HTTPS' : 'HTTP'}` : `${host.name} service`,
+    kind: isHttp ? 'web' : 'tcp',
+    url: isHttp ? `${isHttps ? 'https' : 'http'}://${host.hostname || host.ip_address || host.name}` : '',
+    port: seedPort ? String(seedPort) : ''
+  };
+}
 
 export function hostToForm(host: Host): HostForm {
   return {

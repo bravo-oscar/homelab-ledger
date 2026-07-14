@@ -1,33 +1,35 @@
-# Project: Homelab Ledger — Fix-First Batch (pre-Phase 8)
+# Project: Homelab Ledger Phase 8 — UI Foundation & Polish
 
-Goal: close the correctness/trust gaps found in the 2026-07-12 audit before
-starting Phase 8 (see `docs/phase-8-plan.md` for the full plan).
+Goal: the daily console feels like a product — linkable, live, consistent,
+accessible. Plan: `docs/phase-8-plan.md`.
 
 ## Progress
-- [x] Step 1: Honor per-check `interval_seconds` in the scheduler (dueOnly mode; heartbeats exempt) -> Status: Done
-- [x] Step 2: Tombstone deleted/re-targeted checks; prune derived checks on service URL change (migration v6) -> Status: Done
-- [x] Step 3: Scope CORS to localhost + `CORS_ALLOWED_ORIGINS` allowlist -> Status: Done
-- [x] Step 4: Real HTTP error semantics (zod→400, missing row→404, constraint→409, unexpected→sanitized 500) across all routes -> Status: Done
-- [x] Step 5: Heartbeat token hygiene: redacted in export, PUT preserves token, `POST /api/checks/:id/rotate-token` -> Status: Done
-- [x] Step 6: Compose reads `.env` (optional env_file); SEED_DEMO_DATA=false for compose; `.env.example` completeness -> Status: Done
-- [x] Step 7: Auto-resolve incidents on service delete and on Docker container disappearance -> Status: Done
-- [x] Step 8: Web: resolveIncident busy/error handling; export + CSV-template links respect VITE_API_URL -> Status: Done
-- [x] Step 9: SQLite busy_timeout(5000); pfSense sample retention (default 30d) -> Status: Done
-- [x] Step 10: Retry-insecure only on real TLS errors (no more double timeout on down HTTPS) -> Status: Done
+- [x] Step 1 (8a): URL routing — hand-rolled codec + history hook, all 15 views, selection/filter/edit deep links -> Status: Done
+- [x] Step 2 (8a): Per-endpoint data store — independent loading/error per key, targeted invalidation, 60s visible-tab auto-refresh, stale-beats-blank -> Status: Done
+- [x] Step 3 (8b): Toast system + promise-based confirm/prompt dialogs; all window.confirm/prompt sites replaced; new confirms for resolve-incident and end-maintenance-window -> Status: Done
+- [x] Step 4 (8a): App split — main.tsx is bootstrap-only; App.tsx shell; forms own their state in AdminInventoryForms, MonitoringView, RecoveryView, DiscoveryView, BulkImportView, ProxyDnsView, RelationshipsView -> Status: Done
+- [x] Step 5 (8a): Tooling — vite.config.ts (dev proxy + Fast Refresh + vitest jsdom), dep hygiene, favicon/meta, ErrorBoundary, FeedStatus strip, localStorage prefs, abortable metrics polling -> Status: Done
+- [x] Step 6: Component test harness (jsdom + Testing Library); 18 new web tests (router codec, apiStore, toasts, DialogHost, IncidentsView, seed mapper) -> Status: Done
+- [ ] Step 7 (8c): Shared list infra — pagination/sort/filter for audit/incidents/checks/artifacts/candidates/containers + API limit/offset params; locale/relative dates; surface tags/warranty/environment; per-check run-now; heartbeat copy button -> Status: Not started
+- [ ] Step 8 (8d): Theme (CSS variables + light mode), a11y pass (keyboard cards, labels, aria-live, focus, reduced-motion), chrome slimming (hero/metric cards off non-dashboard views), breakpoint consolidation -> Status: Not started
 
 ## QA
-- 127 tests pass (66 api / 61 web; 10 new), typecheck + builds clean.
-- Live smoke on scratch DB against the compiled build: CORS (evil origin gets
-  no ACAO, localhost reflected), 404 on missing host PUT, 409 on duplicate
-  name, zod 400 with field detail, graceful SIGTERM shutdown, migration v6.
-- Not yet verified: `docker compose config` (no docker on this Mac — the
-  `env_file: {path, required: false}` long syntax needs Compose v2.24+;
-  validate on the lab box).
+- 145 tests pass (66 api / 79 web; 18 new web), typecheck + builds clean.
+- Live smoke on the built server: deep links (/inventory/service/2,
+  /admin?service=2) serve the SPA shell via the API's fallback, assets load,
+  /api/* unknowns still 404 as JSON.
+- Not yet verified: a real-browser click-through (do a quick pass on the lab
+  box or in dev: filters → URL, refresh restores state, toasts on save/delete,
+  confirm dialogs, back/forward).
 
 ## State/Context
 - Repo: /Users/bobaker/_DEV/homelab-ledger/homelab-ledger
-- Branch: main (changes uncommitted)
-- Last update: 2026-07-12
-- CHANGELOG.md has an [Unreleased] section describing this batch.
-- Next: Phase 8 (UI foundation & polish) per `docs/phase-8-plan.md`.
+- Branch: main (Phase 8a+8b changes uncommitted)
+- Last update: 2026-07-13
+- New web modules: lib/router.ts, lib/apiStore.ts, lib/toast.ts, lib/dialogs.ts,
+  lib/prefs.ts, lib/clipboard.ts, lib/useMetricsPolling.ts, state/actions.ts,
+  components/{ToastHost,DialogHost,ErrorBoundary,FeedStatus}.tsx, App.tsx.
+- Behavior notes: admin mode + nav collapse persist in localStorage (not URL);
+  service-focus URLs carry only the service id (host panel shows on host URLs);
+  BulkImportView/DiscoveryView/RecoveryView are self-contained now.
 - Blockers: None.
