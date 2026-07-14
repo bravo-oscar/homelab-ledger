@@ -6,3 +6,4 @@ dist/
 *.sqlite-wal
 data/
 lab-profiles/*.private.json
+.DS_Store
