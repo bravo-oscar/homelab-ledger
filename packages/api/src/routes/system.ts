@@ -81,6 +81,52 @@ export async function registerSystemRoutes(app: FastifyInstance, startedAt: numb
     };
   });
 
+  // Prometheus text exposition, dependency-free. Service/check status use a
+  // one-hot gauge per state so alerts can match on labels.
+  app.get('/metrics', async (_request, reply) => {
+    const escape = (value: unknown) => String(value ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ');
+    const lines: string[] = [];
+    const push = (name: string, help: string, type: 'gauge' | 'counter', rows: Array<{ labels?: Record<string, unknown>; value: number }>) => {
+      lines.push(`# HELP ${name} ${help}`, `# TYPE ${name} ${type}`);
+      for (const row of rows) {
+        const labels = row.labels ? `{${Object.entries(row.labels).map(([key, value]) => `${key}="${escape(value)}"`).join(',')}}` : '';
+        lines.push(`${name}${labels} ${row.value}`);
+      }
+    };
+
+    push('ledger_info', 'Build information.', 'gauge', [{ labels: { version: packageInfo.version ?? 'unknown' }, value: 1 }]);
+    for (const table of ['hosts', 'services', 'checks', 'incidents'] as const) {
+      const count = (db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number }).count;
+      push(`ledger_${table}_total`, `Rows in ${table}.`, 'gauge', [{ value: count }]);
+    }
+    const openIncidents = (db.prepare("SELECT COUNT(*) AS count FROM incidents WHERE status = 'open'").get() as { count: number }).count;
+    push('ledger_open_incidents', 'Currently open incidents.', 'gauge', [{ value: openIncidents }]);
+
+    const services = db.prepare('SELECT name, status FROM services').all() as Array<{ name: string; status: string }>;
+    push('ledger_service_status', 'Service status as one-hot labels.', 'gauge', services.flatMap(service =>
+      ['healthy', 'degraded', 'down', 'unknown'].map(status => ({ labels: { service: service.name, status }, value: service.status === status ? 1 : 0 }))
+    ));
+
+    let dbSize = 0;
+    try {
+      dbSize = statSync(dbPath).size;
+    } catch {
+      // Unstat-able database: report 0 rather than failing the scrape.
+    }
+    push('ledger_db_size_bytes', 'SQLite database size.', 'gauge', [{ value: dbSize }]);
+
+    const schedulerRows = Object.entries({ checks: getCheckRunnerStatus(), ...schedulerStatuses() })
+      .map(([name, status]) => {
+        const completed = (status as { lastCompletedAt?: string | null }).lastCompletedAt;
+        const at = completed ? Date.parse(completed) : NaN;
+        return { labels: { scheduler: name }, value: Number.isNaN(at) ? 0 : Math.floor(at / 1000) };
+      });
+    push('ledger_scheduler_last_success_timestamp_seconds', 'Unix time of each scheduler\'s last successful run (0 = never).', 'gauge', schedulerRows);
+
+    reply.header('content-type', 'text/plain; version=0.0.4; charset=utf-8');
+    return `${lines.join('\n')}\n`;
+  });
+
   app.post('/api/system/backup', async (_request, reply) => {
     const info = createSelfBackup();
     reply.status(201);

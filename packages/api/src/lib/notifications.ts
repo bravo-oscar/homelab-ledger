@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { sendMail, smtpConfigFromEnv } from './smtpMailer.js';
 
 type NotificationEvent = {
   severity: 'info' | 'warning' | 'critical';
@@ -83,29 +84,91 @@ function recordDelivery(notification: OutboundNotification, provider: string, re
   }
 }
 
+const SEVERITY_RANK: Record<OutboundNotification['severity'], number> = { info: 0, warning: 1, critical: 2 };
+
+export function severityAllowed(severity: OutboundNotification['severity'], minSeverity: string): boolean {
+  const floor = SEVERITY_RANK[minSeverity as OutboundNotification['severity']] ?? 0;
+  return SEVERITY_RANK[severity] >= floor;
+}
+
+// Quiet hours use the server's local clock, spec "22-7". Criticals always
+// pass — quiet hours exist to stop midnight nags, not to hide fires.
+export function inQuietHours(spec: string | undefined, hour: number): boolean {
+  const match = /^(\d{1,2})\s*-\s*(\d{1,2})$/.exec(spec?.trim() ?? '');
+  if (!match) return false;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  if (start > 23 || end > 23 || start === end) return false;
+  return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}
+
+// What "configured" means depends on the provider — email and telegram don't
+// use NOTIFICATION_WEBHOOK_URL.
+function providerMissingConfig(provider: string): string | null {
+  if (provider === 'email') return smtpConfigFromEnv() ? null : 'email needs NOTIFY_SMTP_HOST, NOTIFY_SMTP_FROM, and NOTIFY_SMTP_TO';
+  if (provider === 'telegram') {
+    return process.env.NOTIFY_TELEGRAM_TOKEN && process.env.NOTIFY_TELEGRAM_CHAT_ID
+      ? null
+      : 'telegram needs NOTIFY_TELEGRAM_TOKEN and NOTIFY_TELEGRAM_CHAT_ID';
+  }
+  return process.env.NOTIFICATION_WEBHOOK_URL ? null : 'NOTIFICATION_WEBHOOK_URL is not set';
+}
+
+async function sendViaProvider(provider: string, notification: OutboundNotification): Promise<DeliveryResult> {
+  try {
+    if (provider === 'email') {
+      const smtp = smtpConfigFromEnv();
+      if (!smtp) return { delivered: false, reason: 'email provider is not configured' };
+      await sendMail(smtp, {
+        subject: `[homelab-ledger] ${notification.severity.toUpperCase()}: ${notification.title}`,
+        text: `${notification.detail}\n\nsource: ${notification.source}\nseverity: ${notification.severity}`
+      });
+      return { delivered: true, reason: `sent via email to ${smtp.to.join(', ')}` };
+    }
+    if (provider === 'telegram') {
+      const response = await fetch(`https://api.telegram.org/bot${process.env.NOTIFY_TELEGRAM_TOKEN}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: process.env.NOTIFY_TELEGRAM_CHAT_ID,
+          text: `${notification.severity === 'critical' ? '🚨' : notification.severity === 'warning' ? '⚠️' : 'ℹ️'} ${notification.title}\n${notification.detail}`
+        }),
+        signal: AbortSignal.timeout(8000)
+      });
+      return response.ok
+        ? { delivered: true, reason: 'sent via telegram' }
+        : { delivered: false, reason: `telegram responded ${response.status} ${response.statusText}` };
+    }
+    const request = buildProviderRequest(provider, process.env.NOTIFICATION_WEBHOOK_URL ?? '', notification);
+    const response = await fetch(request.url, { ...request.init, signal: AbortSignal.timeout(8000) });
+    return response.ok
+      ? { delivered: true, reason: `sent via ${provider}` }
+      : { delivered: false, reason: `provider responded ${response.status} ${response.statusText}` };
+  } catch (error) {
+    return { delivered: false, reason: error instanceof Error ? error.message : 'delivery failed' };
+  }
+}
+
 // Deliver a single notification, respecting the safety defaults: nothing is
-// sent unless NOTIFICATIONS_ENABLED=true, a webhook URL is set, AND
-// NOTIFICATIONS_DRY_RUN=false. Failures are reported, never thrown — a dead
-// ntfy server must not break the check runner.
+// sent unless NOTIFICATIONS_ENABLED=true, the provider is configured, AND
+// NOTIFICATIONS_DRY_RUN=false. A severity floor and quiet hours can mute
+// low-priority noise. Failures are reported, never thrown — a dead ntfy
+// server must not break the check runner.
 export async function deliverNotification(notification: OutboundNotification): Promise<DeliveryResult> {
   const config = notificationConfig();
   if (!config.enabled) return { delivered: false, reason: 'notifications disabled (NOTIFICATIONS_ENABLED!=true)' };
-  const url = process.env.NOTIFICATION_WEBHOOK_URL;
-  if (!url) return { delivered: false, reason: 'NOTIFICATION_WEBHOOK_URL is not set' };
+  const missing = providerMissingConfig(config.provider);
+  if (missing) return { delivered: false, reason: missing };
 
   let result: DeliveryResult;
-  if (config.dryRun) {
+  if (!severityAllowed(notification.severity, config.minSeverity)) {
+    result = { delivered: false, reason: `below NOTIFICATIONS_MIN_SEVERITY (${config.minSeverity})` };
+  } else if (notification.severity !== 'critical' && inQuietHours(config.quietHours, new Date().getHours())) {
+    result = { delivered: false, reason: `quiet hours (${config.quietHours}) — critical still sends` };
+  } else if (config.dryRun) {
     result = { delivered: false, reason: 'dry run (set NOTIFICATIONS_DRY_RUN=false to send)' };
   } else {
-    const request = buildProviderRequest(config.provider, url, notification);
-    try {
-      const response = await fetch(request.url, { ...request.init, signal: AbortSignal.timeout(8000) });
-      result = response.ok
-        ? { delivered: true, reason: `sent via ${config.provider}` }
-        : { delivered: false, reason: `provider responded ${response.status} ${response.statusText}` };
-    } catch (error) {
-      result = { delivered: false, reason: error instanceof Error ? error.message : 'delivery failed' };
-    }
+    result = await sendViaProvider(config.provider, notification);
   }
   recordDelivery(notification, config.provider, result);
   return result;
@@ -127,11 +190,16 @@ function count(query: string) {
 }
 
 export function notificationConfig() {
+  const provider = process.env.NOTIFICATION_PROVIDER || 'webhook';
   return {
     enabled: process.env.NOTIFICATIONS_ENABLED === 'true',
-    provider: process.env.NOTIFICATION_PROVIDER || 'webhook',
-    webhookConfigured: Boolean(process.env.NOTIFICATION_WEBHOOK_URL),
-    dryRun: process.env.NOTIFICATIONS_DRY_RUN !== 'false'
+    provider,
+    // Kept name for UI compatibility; means "the active provider has the
+    // config it needs", whatever that provider is.
+    webhookConfigured: providerMissingConfig(provider) === null,
+    dryRun: process.env.NOTIFICATIONS_DRY_RUN !== 'false',
+    minSeverity: process.env.NOTIFICATIONS_MIN_SEVERITY || 'info',
+    quietHours: process.env.NOTIFICATIONS_QUIET_HOURS || ''
   };
 }
 

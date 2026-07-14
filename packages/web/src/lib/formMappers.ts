@@ -32,6 +32,8 @@ export function hostToForm(host: Host): HostForm {
     tags: host.tags ?? '',
     purchase_date: host.purchase_date ?? '',
     warranty_expires_at: host.warranty_expires_at ?? '',
+    proxmox_vmid: host.proxmox_vmid ? String(host.proxmox_vmid) : '',
+    backup_tier: host.backup_tier ?? '',
     notes: host.notes ?? ''
   };
 }

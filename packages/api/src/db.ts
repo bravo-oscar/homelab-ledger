@@ -283,6 +283,15 @@ const migrations: Migration[] = [
 
       CREATE INDEX IF NOT EXISTS notification_log_time ON notification_log(created_at);
     `
+  },
+  {
+    version: 8,
+    name: 'docker_host_link_and_backup_tiers',
+    sql: `
+      ALTER TABLE docker_containers ADD COLUMN host_id INTEGER REFERENCES hosts(id) ON DELETE SET NULL;
+      ALTER TABLE hosts ADD COLUMN proxmox_vmid INTEGER;
+      ALTER TABLE hosts ADD COLUMN backup_tier TEXT NOT NULL DEFAULT '';
+    `
   }
 ];
 

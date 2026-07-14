@@ -344,7 +344,7 @@ export function App() {
 
     {route.view === 'incidents' && <IncidentsView incidents={incidents} incidentFilter={route.incidentFilter} adminControls={adminControls} blastRadius={blastRadius} services={services} maintenanceWindows={maintenanceWindows} busy={busy} onIncidentFilterChange={(filter) => go({ view: 'incidents', incidentFilter: filter })} onResolveIncident={(incidentId) => void handleResolveIncident(incidentId)} onAcknowledgeIncident={(incidentId) => void handleAcknowledgeIncident(incidentId)} onCreateMaintenanceWindow={(window) => void handleCreateMaintenanceWindow(window)} onDeleteMaintenanceWindow={(windowId) => void handleDeleteMaintenanceWindow(windowId)} />}
 
-    {route.view === 'containers' && <ContainersView docker={docker} busy={busy} onSync={() => void handleSyncDocker()} />}
+    {route.view === 'containers' && <ContainersView docker={docker} busy={busy} onSync={() => void handleSyncDocker()} onShowHost={showHost} />}
 
     {route.view === 'audit' && adminControls && <AuditLogView entries={auditState.data ?? []} busy={auditState.loading ? 'audit' : null} onRefresh={() => invalidate('audit')} />}
     {route.view === 'audit' && !adminControls && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}

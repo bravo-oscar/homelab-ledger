@@ -21,6 +21,14 @@ async function setup(env: Record<string, string> = {}): Promise<NotificationsMod
   delete process.env.NOTIFICATIONS_ENABLED;
   delete process.env.NOTIFICATION_WEBHOOK_URL;
   delete process.env.NOTIFICATIONS_DRY_RUN;
+  delete process.env.NOTIFICATIONS_MIN_SEVERITY;
+  delete process.env.NOTIFICATIONS_QUIET_HOURS;
+  delete process.env.NOTIFICATION_PROVIDER;
+  delete process.env.NOTIFY_TELEGRAM_TOKEN;
+  delete process.env.NOTIFY_TELEGRAM_CHAT_ID;
+  delete process.env.NOTIFY_SMTP_HOST;
+  delete process.env.NOTIFY_SMTP_FROM;
+  delete process.env.NOTIFY_SMTP_TO;
   Object.assign(process.env, env);
 
   const dbModule = await import('../db.js');
@@ -101,5 +109,63 @@ describe('deliverNotification safety rails', () => {
     const failed = await deliverNotification(sample);
     expect(failed.delivered).toBe(false);
     expect(failed.reason).toContain('500');
+  });
+
+  it('drops events below the severity floor', async () => {
+    const { deliverNotification } = await setup({ NOTIFICATIONS_ENABLED: 'true', NOTIFICATION_WEBHOOK_URL: 'https://hook.example', NOTIFICATIONS_DRY_RUN: 'false', NOTIFICATIONS_MIN_SEVERITY: 'warning' });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+    const dropped = await deliverNotification({ ...sample, severity: 'info' });
+    expect(dropped.delivered).toBe(false);
+    expect(dropped.reason).toContain('NOTIFICATIONS_MIN_SEVERITY');
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const sent = await deliverNotification({ ...sample, severity: 'warning' });
+    expect(sent.delivered).toBe(true);
+  });
+
+  it('mutes non-critical during quiet hours but lets critical through', async () => {
+    const hour = new Date().getHours();
+    const spec = `${hour}-${(hour + 2) % 24}`;
+    const { deliverNotification } = await setup({ NOTIFICATIONS_ENABLED: 'true', NOTIFICATION_WEBHOOK_URL: 'https://hook.example', NOTIFICATIONS_DRY_RUN: 'false', NOTIFICATIONS_QUIET_HOURS: spec });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+
+    const muted = await deliverNotification({ ...sample, severity: 'warning' });
+    expect(muted.delivered).toBe(false);
+    expect(muted.reason).toContain('quiet hours');
+
+    const critical = await deliverNotification(sample);
+    expect(critical.delivered).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  it('reports missing provider config for telegram and email', async () => {
+    const telegram = await setup({ NOTIFICATIONS_ENABLED: 'true', NOTIFICATION_PROVIDER: 'telegram' });
+    const telegramResult = await telegram.deliverNotification(sample);
+    expect(telegramResult.reason).toContain('NOTIFY_TELEGRAM_TOKEN');
+
+    const email = await setup({ NOTIFICATIONS_ENABLED: 'true', NOTIFICATION_PROVIDER: 'email' });
+    const emailResult = await email.deliverNotification(sample);
+    expect(emailResult.reason).toContain('NOTIFY_SMTP_HOST');
+  });
+});
+
+describe('quiet hours and severity helpers', () => {
+  it('handles same-day and overnight quiet windows', async () => {
+    const { inQuietHours } = await setup();
+    expect(inQuietHours('22-7', 23)).toBe(true);
+    expect(inQuietHours('22-7', 3)).toBe(true);
+    expect(inQuietHours('22-7', 12)).toBe(false);
+    expect(inQuietHours('9-17', 10)).toBe(true);
+    expect(inQuietHours('9-17', 18)).toBe(false);
+    expect(inQuietHours('', 3)).toBe(false);
+    expect(inQuietHours('25-99', 3)).toBe(false);
+  });
+
+  it('ranks severities against the floor', async () => {
+    const { severityAllowed } = await setup();
+    expect(severityAllowed('info', 'warning')).toBe(false);
+    expect(severityAllowed('warning', 'warning')).toBe(true);
+    expect(severityAllowed('critical', 'warning')).toBe(true);
+    expect(severityAllowed('info', 'bogus')).toBe(true);
   });
 });

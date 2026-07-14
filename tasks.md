@@ -1,38 +1,33 @@
 # Project: Homelab Ledger Phase 9 — Operational Depth
 
 Goal: the ledger practices what it preaches — its own recovery story, richer
-checks, incidents as a system of record. Plan: `docs/phase-8-plan.md` (Phase 9
-section). Phase 8 shipped in 04ea780 + 6eed852.
+checks, incidents as a system of record. Plan: `docs/phase-8-plan.md`
+(Phase 9 section). 9a shipped in 6e9bfd9.
 
-## Progress (9a — this sprint)
-- [x] Step 1: Ledger self-backup — VACUUM INTO snapshots (boot + daily), prune to keep-count, POST /api/system/backup, list/download routes, Monitoring UI, restore drill in docs/deployment.md -> Status: Done
-- [x] Step 2: JSON import — POST /api/import/json (empty-or-replace, id-preserving, FK-checked before commit, heartbeat tokens regenerated), Restore panel under Bulk Import -> Status: Done
-- [x] Step 3: ping + dns check kinds on the registry (arg-safe ping target validation; resolver timeout); kind selects + extending-checks doc updated -> Status: Done
-- [x] Step 4: Incident CRUD — manual create (notifies), PATCH, reopen, unacknowledge + IncidentsView form/buttons -> Status: Done
-- [x] Step 5: Notification delivery history — migration v7 notification_log, recorded in deliverNotification (configured installs only), GET /api/notifications/history, retention sweep, Monitoring panel -> Status: Done
-- [x] Step 6: /api/system/info (version, DB size, counts, scheduler last-runs via new schedulerStatus registry) + Ledger System panel + header version + compose healthcheck -> Status: Done
+## Progress (9b — this sprint)
+- [x] Step 1: SSH check kinds — ssh-disk (df -P, 85/95 thresholds) + ssh-systemd via system ssh (BatchMode, validated targets, safe remote quoting); setup guide in extending-checks -> Status: Done
+- [x] Step 2: Notification providers telegram + email (dependency-free SMTP client with STARTTLS/implicit TLS/AUTH LOGIN, fake-server tested) + NOTIFICATIONS_MIN_SEVERITY + NOTIFICATIONS_QUIET_HOURS (critical always passes) -> Status: Done
+- [x] Step 3: Migration v8 — docker_containers.host_id auto-matched from DOCKER_HOSTS label; Open-device button in Containers. hosts.proxmox_vmid + backup_tier feed the Proxmox tier map (env VMIDs as fallback); device form fields -> Status: Done
+- [x] Step 4: Discovery — background scan job (202 + /api/discovery/scan/status polling, 409 while running), reverse-DNS hostnames, optional scheduled re-scan -> Status: Done
+- [x] Step 5: /metrics Prometheus exposition, audit entity ids, zod enums for criticality/exposure/proxy_mode/tls_mode/backup_tier -> Status: Done
 
-## Remaining for 9b
-- [ ] SSH check kinds (disk free, systemd unit) — needs key-setup docs and hang-safety; deferred deliberately
-- [ ] Notifications v2: email (SMTP) + Telegram providers, per-severity routing, quiet hours, optional daily digest
-- [ ] Data-model hygiene: WORKLOAD_TIER*_VMIDS → host fields, criticality/exposure enums, audit entity ids + field diffs
-- [ ] Docker ↔ inventory linking (host FK instead of free-text label)
-- [ ] Discovery v2: background scan job, scheduled re-scan + disappeared detection, hostname resolution, create-service-from-candidate
-- [ ] Optional Prometheus /metrics
+## Remaining for 9c / Phase 10
+- [ ] Notifications: true multi-channel per-severity routing; optional daily digest (preview builder exists)
+- [ ] Audit field-level before/after diffs
+- [ ] Phase 10 per plan: cert inventory view, Caddy apply connector (validate+rollback), family status page, single-token auth option
+- [ ] Real-world verifications on the lab box: one restore drill from a snapshot; one real notification (DRY_RUN=false); real-Docker + SSH-check smoke
 
 ## QA
-- 162 tests pass (79 api / 83 web; 9 new), typecheck + builds clean.
-- Live smoke on the built app: boot-time self-backup created (system info
-  shows it + scheduler statuses), manual snapshot + full-size download,
-  manual incident create→resolve→reopen, a real ping check
-  ("Ping reply from 127.0.0.1 in 0.05ms"), export → replace-restore
-  roundtrip preserving inventory.
-- Exit criteria still owed: a restore drill on the lab box (doc is written;
-  do it once for real), and "reaches a phone" needs NOTIFICATIONS_DRY_RUN
-  off against a real provider.
+- 177 tests pass (94 api / 83 web; 15 new), typecheck + builds clean.
+- SMTP client tested against an in-process scripted server (delivery,
+  AUTH LOGIN, dot-stuffing, rejected recipient). SSH target/df parsing and
+  ping-target safety unit-tested; live SSH not possible on this Mac.
+- Integration-tested: async discovery job lifecycle (400 public CIDR, 202,
+  poll to completion), vmid/tier roundtrip + enum rejections, /metrics
+  content, docker→host linking, severity floor + quiet hours gates.
 
 ## State/Context
 - Repo: /Users/bobaker/_DEV/homelab-ledger/homelab-ledger
-- Branch: main (Phase 9a uncommitted)
+- Branch: main (Phase 9b uncommitted)
 - Last update: 2026-07-13
 - Blockers: None.

@@ -51,15 +51,24 @@ function resolveIncidentForGoneContainer(hostLabel: string, name: string) {
     .run('\nResolved automatically: container no longer reported by the Docker engine.', existing.id);
 }
 
+// Best-effort inventory link: the DOCKER_HOSTS label is operator-chosen, so
+// match it against host names and hostnames case-insensitively.
+function hostIdForLabel(hostLabel: string): number | null {
+  const row = db.prepare('SELECT id FROM hosts WHERE lower(name) = lower(?) OR lower(hostname) = lower(?) LIMIT 1').get(hostLabel, hostLabel) as { id: number } | undefined;
+  return row?.id ?? null;
+}
+
 // Upsert one host's container snapshot. Exported separately from the network
 // fetch so tests can drive it with fabricated containers.
 export function applyContainerSnapshot(hostLabel: string, containers: DockerContainer[]) {
   const previousRows = db.prepare('SELECT id, container_id, name, state, restart_count FROM docker_containers WHERE host_label = ?').all(hostLabel) as ContainerRow[];
   const previousById = new Map(previousRows.map(row => [row.container_id, row]));
+  const linkedHostId = hostIdForLabel(hostLabel);
   const upsert = db.prepare(`
-    INSERT INTO docker_containers (host_label, container_id, name, image, image_digest, state, status, restart_count, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    INSERT INTO docker_containers (host_label, host_id, container_id, name, image, image_digest, state, status, restart_count, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     ON CONFLICT(host_label, container_id) DO UPDATE SET
+      host_id = excluded.host_id,
       name = excluded.name,
       image = excluded.image,
       image_digest = excluded.image_digest,
@@ -71,7 +80,7 @@ export function applyContainerSnapshot(hostLabel: string, containers: DockerCont
 
   for (const container of containers) {
     const previous = previousById.get(container.id);
-    upsert.run(hostLabel, container.id, container.name, container.image, container.imageId || null, container.state, container.status, container.restartCount);
+    upsert.run(hostLabel, linkedHostId, container.id, container.name, container.image, container.imageId || null, container.state, container.status, container.restartCount);
     recordContainerIncident(hostLabel, container, isRestartLooping(container, previous));
     previousById.delete(container.id);
   }
@@ -164,8 +173,10 @@ export async function registerDockerRoutes(app: FastifyInstance) {
       configured: dockerHosts().length > 0,
       hosts: dockerHosts().map(host => host.label),
       containers: db.prepare(`
-        SELECT * FROM docker_containers
-        ORDER BY host_label, CASE state WHEN 'restarting' THEN 0 WHEN 'exited' THEN 1 ELSE 2 END, name
+        SELECT docker_containers.*, hosts.name AS host_name
+        FROM docker_containers
+        LEFT JOIN hosts ON hosts.id = docker_containers.host_id
+        ORDER BY host_label, CASE state WHEN 'restarting' THEN 0 WHEN 'exited' THEN 1 ELSE 2 END, docker_containers.name
       `).all()
     };
   });

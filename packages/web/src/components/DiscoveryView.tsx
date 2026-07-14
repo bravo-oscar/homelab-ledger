@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { When } from './When.js';
+import { invalidate } from '../lib/apiStore.js';
 import { promptDialog } from '../lib/dialogs.js';
 import { scanSizeHint, statusClass } from '../lib/ledgerUi.js';
-import { ignoreCandidate, importCandidate, runDiscoveryScan, saveCandidate } from '../state/actions.js';
+import { fetchScanStatus, ignoreCandidate, importCandidate, saveCandidate, startDiscoveryScan } from '../state/actions.js';
 import { emptyCandidate, emptyScan } from '../state/initialForms.js';
 import type { DiscoveryCandidate, Host } from '../types.js';
 
@@ -46,16 +47,27 @@ export function DiscoveryView({ candidates, hosts, onShowHost, onAddServiceForHo
     return () => window.clearInterval(timer);
   }, [scanStartedAt]);
 
+  // The scan runs server-side as a background job; poll until it lands so a
+  // /24 sweep doesn't pin an HTTP request (or this tab) for minutes.
   async function submitScan(event: FormEvent) {
     event.preventDefault();
-    setBusy('scan');
     setScanResult(null);
     setScanElapsed(0);
+    const started = await startDiscoveryScan(scanForm.cidr, scanForm.ports);
+    if (!started) return;
+    setBusy('scan');
     setScanStartedAt(Date.now());
-    const result = await runDiscoveryScan(scanForm.cidr, scanForm.ports);
-    setBusy(null);
-    setScanStartedAt(null);
-    if (result) setScanResult(`Scan finished for ${result.scanned}: ${result.found} candidate${result.found === 1 ? '' : 's'} found. Review the Candidates list below before importing.`);
+    const poll = window.setInterval(() => {
+      void fetchScanStatus().then(status => {
+        if (!status || status.running) return;
+        window.clearInterval(poll);
+        setBusy(null);
+        setScanStartedAt(null);
+        if (status.error) setScanResult(`Scan failed: ${status.error}`);
+        else setScanResult(`Scan finished for ${status.cidr}: ${status.found ?? 0} candidate${status.found === 1 ? '' : 's'} found. Review the Candidates list below before importing.`);
+        invalidate('candidates');
+      });
+    }, 2000);
   }
 
   async function submitCandidate(event: FormEvent) {

@@ -3,7 +3,7 @@ import { invalidate } from '../lib/apiStore.js';
 import { toast, toastError } from '../lib/toast.js';
 import { checkPayload, dependencyPayload, hostPayload, recoveryPointPayload, servicePayload } from '../lib/formPayloads.js';
 import type { emptyCandidate, emptyCheck, emptyDependency, emptyHost, emptyRecoveryPoint, emptyService } from './initialForms.js';
-import type { DependencyStarterPackResult, DiscoveryScanResult, DnsVerifyResult, Host, ImportPreview, JsonImportResult, NotificationTestResult, SelfBackupInfo, Service } from '../types.js';
+import type { DependencyStarterPackResult, DnsVerifyResult, Host, ImportPreview, JsonImportResult, NotificationTestResult, ScanStatus, SelfBackupInfo, Service } from '../types.js';
 
 type HostForm = typeof emptyHost;
 type ServiceForm = typeof emptyService;
@@ -350,13 +350,21 @@ export async function applyStarterPack(): Promise<DependencyStarterPackResult | 
   }
 }
 
-export async function runDiscoveryScan(cidr: string, ports: string): Promise<DiscoveryScanResult | null> {
+export async function startDiscoveryScan(cidr: string, ports: string): Promise<boolean> {
   try {
-    const result = await jsonFetch<DiscoveryScanResult>('/api/discovery/scan', { method: 'POST', body: JSON.stringify({ cidr, ports }) });
-    invalidate('candidates');
-    return result;
+    await jsonFetch('/api/discovery/scan', { method: 'POST', body: JSON.stringify({ cidr, ports }) });
+    return true;
   } catch (error) {
-    toastError(error, 'Failed to run discovery scan');
+    toastError(error, 'Failed to start discovery scan');
+    return false;
+  }
+}
+
+export async function fetchScanStatus(): Promise<ScanStatus | null> {
+  try {
+    return await jsonFetch<ScanStatus>('/api/discovery/scan/status');
+  } catch {
+    // Polling failure: leave the UI spinner running; the next tick retries.
     return null;
   }
 }

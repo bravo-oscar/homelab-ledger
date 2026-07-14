@@ -433,6 +433,77 @@ registerCheckKind('ping', async (check) => {
   return { status: 'healthy', message: `Ping reply from ${host}${result.timeMs !== null ? ` in ${result.timeMs}ms` : ''}` };
 });
 
+// SSH kinds shell out to the system ssh binary with BatchMode (never prompts,
+// so a missing key fails fast instead of hanging) and strict target
+// validation. The remote side runs through a shell, so every injected piece
+// is charset-validated first — no quotes, spaces, or separators survive.
+const SSH_ARGS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'StrictHostKeyChecking=accept-new'];
+
+export function parseSshTarget(target: string): { userHost: string; extra: string | null } | null {
+  const trimmed = target.trim();
+  const match = /^((?:[a-zA-Z0-9._-]+@)?[a-zA-Z0-9][a-zA-Z0-9._-]*)(?::(.+))?$/.exec(trimmed);
+  if (!match) return null;
+  return { userHost: match[1], extra: match[2] ?? null };
+}
+
+function runSsh(userHost: string, command: string): Promise<{ ok: boolean; stdout: string; transportError: boolean }> {
+  return new Promise(resolveSsh => {
+    execFile('ssh', [...SSH_ARGS, '--', userHost, command], { timeout: 12_000 }, (error, stdout) => {
+      const err = error as (Error & { code?: number | string; killed?: boolean }) | null;
+      resolveSsh({
+        ok: !err,
+        stdout: String(stdout ?? '').trim(),
+        // ssh exits 255 on transport/auth failure; anything else is the
+        // remote command's own exit code.
+        transportError: Boolean(err && (err.code === 255 || err.code === 'ETIMEDOUT' || err.killed === true))
+      });
+    });
+  });
+}
+
+// df -P output: header, then "<fs> <blocks> <used> <available> <cap%> <mount>".
+export function parseDfOutput(output: string): { usedPercent: number; availableKb: number } | null {
+  const lines = output.trim().split('\n');
+  const last = lines[lines.length - 1]?.trim().split(/\s+/);
+  if (!last || last.length < 6) return null;
+  const usedPercent = Number(last[4].replace('%', ''));
+  const availableKb = Number(last[3]);
+  if (!Number.isFinite(usedPercent)) return null;
+  return { usedPercent, availableKb: Number.isFinite(availableKb) ? availableKb : 0 };
+}
+
+export function diskOutcome(path: string, usage: { usedPercent: number; availableKb: number }): CheckOutcome {
+  const freeGb = (usage.availableKb / 1024 / 1024).toFixed(1);
+  const message = `Disk ${path}: ${usage.usedPercent}% used, ${freeGb} GiB free`;
+  if (usage.usedPercent >= 95) return { status: 'down', message: `${message} · CRITICALLY FULL` };
+  if (usage.usedPercent >= 85) return { status: 'degraded', message: `${message} · filling up` };
+  return { status: 'healthy', message };
+}
+
+registerCheckKind('ssh-disk', async (check) => {
+  const parsed = parseSshTarget(check.target);
+  if (!parsed) return { status: 'unknown', message: `ssh-disk target must look like user@host or user@host:/mount` };
+  const path = parsed.extra ?? '/';
+  if (!/^\/[A-Za-z0-9._\/-]*$/.test(path)) return { status: 'unknown', message: `ssh-disk path "${path}" must be an absolute path without spaces or quotes` };
+  const result = await runSsh(parsed.userHost, `df -P '${path}'`);
+  if (result.transportError) throw new Error(`SSH to ${parsed.userHost} failed (check keys and BatchMode access)`);
+  if (!result.ok) throw new Error(`df failed on ${parsed.userHost}: ${result.stdout || 'no output'}`);
+  const usage = parseDfOutput(result.stdout);
+  if (!usage) throw new Error(`Could not parse df output from ${parsed.userHost}`);
+  return diskOutcome(path, usage);
+});
+
+registerCheckKind('ssh-systemd', async (check) => {
+  const parsed = parseSshTarget(check.target);
+  if (!parsed || !parsed.extra) return { status: 'unknown', message: 'ssh-systemd target must look like user@host:unit-name' };
+  const unit = parsed.extra;
+  if (!/^[A-Za-z0-9@._-]+$/.test(unit)) return { status: 'unknown', message: `ssh-systemd unit "${unit}" has unsupported characters` };
+  const result = await runSsh(parsed.userHost, `systemctl is-active '${unit}'`);
+  if (result.transportError) throw new Error(`SSH to ${parsed.userHost} failed (check keys and BatchMode access)`);
+  if (result.stdout === 'active') return { status: 'healthy', message: `systemd unit ${unit} is active on ${parsed.userHost}` };
+  return { status: 'down', message: `systemd unit ${unit} is ${result.stdout || 'not active'} on ${parsed.userHost}` };
+});
+
 const dnsResolver = new Resolver({ timeout: 5000, tries: 1 });
 
 registerCheckKind('dns', async (check) => {

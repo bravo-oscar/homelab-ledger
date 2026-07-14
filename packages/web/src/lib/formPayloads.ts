@@ -7,7 +7,11 @@ type RecoveryPointForm = typeof emptyRecoveryPoint;
 type DependencyForm = typeof emptyDependency;
 
 export function hostPayload(form: HostForm) {
-  return { ...form, parent_host_id: form.parent_host_id ? Number(form.parent_host_id) : null };
+  return {
+    ...form,
+    parent_host_id: form.parent_host_id ? Number(form.parent_host_id) : null,
+    proxmox_vmid: form.proxmox_vmid ? Number(form.proxmox_vmid) : null
+  };
 }
 
 export function servicePayload(form: ServiceForm) {

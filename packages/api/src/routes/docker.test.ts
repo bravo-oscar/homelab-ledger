@@ -78,6 +78,18 @@ describe('applyContainerSnapshot', () => {
     expect((db.prepare('SELECT COUNT(*) AS count FROM incidents').get() as { count: number }).count).toBe(0);
   });
 
+  it('links containers to inventory hosts by label match', async () => {
+    const { docker, db } = await setup();
+    const host = db.prepare("INSERT INTO hosts (name, hostname) VALUES ('nas', 'nas.local')").run();
+    docker.applyContainerSnapshot('NAS', [container()]);
+    const row = db.prepare('SELECT host_id FROM docker_containers').get() as { host_id: number | null };
+    expect(row.host_id).toBe(Number(host.lastInsertRowid));
+
+    docker.applyContainerSnapshot('unmatched-label', [container({ id: 'zzz', name: 'other' })]);
+    const unmatched = db.prepare("SELECT host_id FROM docker_containers WHERE host_label = 'unmatched-label'").get() as { host_id: number | null };
+    expect(unmatched.host_id).toBeNull();
+  });
+
   it('resolves the open incident when a looping container disappears', async () => {
     const { docker, db } = await setup();
     docker.applyContainerSnapshot('nas', [container({ state: 'restarting', status: 'Restarting (1) 5 seconds ago', restartCount: 4 })]);

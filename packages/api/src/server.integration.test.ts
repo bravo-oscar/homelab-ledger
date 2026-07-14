@@ -313,6 +313,44 @@ describe('API integration smoke', () => {
     expect((await jsonInject(api.app, '/api/incidents/9999/reopen', { method: 'POST' })).statusCode).toBe(404);
   });
 
+  it('runs discovery scans as background jobs with status polling', async () => {
+    const api = await startApi();
+
+    expect((await jsonInject(api.app, '/api/discovery/scan', { method: 'POST', body: { cidr: '8.8.8.0/30', ports: [80] } })).statusCode).toBe(400);
+
+    const started = await jsonInject<{ started: boolean }>(api.app, '/api/discovery/scan', { method: 'POST', body: { cidr: '10.255.255.1/32', ports: [9] } });
+    expect(started.statusCode).toBe(202);
+    expect(started.body.started).toBe(true);
+
+    let status = (await jsonInject<{ running: boolean; found: number | null; error: string | null }>(api.app, '/api/discovery/scan/status')).body;
+    const deadline = Date.now() + 10_000;
+    while (status.running && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      status = (await jsonInject<{ running: boolean; found: number | null; error: string | null }>(api.app, '/api/discovery/scan/status')).body;
+    }
+    expect(status.running).toBe(false);
+    expect(status.error).toBeNull();
+    expect(status.found).toBe(0);
+  });
+
+  it('stores proxmox vmid and backup tier on hosts and exposes /metrics', async () => {
+    const api = await startApi();
+    const host = await jsonInject<{ id: number; proxmox_vmid: number; backup_tier: string }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'tiered-host', proxmox_vmid: 103, backup_tier: 'tier0' } });
+    expect(host.statusCode).toBe(201);
+    expect(host.body.proxmox_vmid).toBe(103);
+    expect(host.body.backup_tier).toBe('tier0');
+
+    expect((await jsonInject(api.app, '/api/hosts', { method: 'POST', body: { name: 'bad-tier', backup_tier: 'tier9' } })).statusCode).toBe(400);
+    expect((await jsonInject(api.app, '/api/hosts', { method: 'POST', body: { name: 'bad-crit', criticality: 'apocalyptic' } })).statusCode).toBe(400);
+
+    const metrics = await api.app.inject({ method: 'GET', url: '/metrics' });
+    expect(metrics.statusCode).toBe(200);
+    expect(metrics.headers['content-type']).toContain('text/plain');
+    expect(metrics.body).toContain('ledger_hosts_total 1');
+    expect(metrics.body).toContain('ledger_info{version=');
+    expect(metrics.body).toContain('ledger_scheduler_last_success_timestamp_seconds');
+  });
+
   it('records configured notification attempts in the delivery history', async () => {
     process.env.NOTIFICATIONS_ENABLED = 'true';
     process.env.NOTIFICATION_WEBHOOK_URL = 'http://127.0.0.1:9/webhook';

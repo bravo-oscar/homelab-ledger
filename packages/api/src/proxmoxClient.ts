@@ -1,5 +1,6 @@
 import { request } from 'node:https';
 import { URL } from 'node:url';
+import { db } from './db.js';
 import { backupCoverage, isProtectedTier, staleAfterDays } from './proxmoxBackupPolicy.js';
 
 type JsonObject = Record<string, unknown>;
@@ -82,8 +83,29 @@ function errorMessage(result: ProxmoxFetchResult<unknown>) {
   return result.ok ? null : result.error;
 }
 
+// Tier membership is inventory now: hosts.proxmox_vmid + hosts.backup_tier
+// take precedence, with the WORKLOAD_TIER*_VMIDS env vars as fallback for
+// workloads not yet mapped in the ledger. Cached briefly — the dashboard
+// calls this once per workload.
+let dbTierCache: { at: number; map: Map<number, string> } | null = null;
+
+function dbTierMap(): Map<number, string> {
+  if (dbTierCache && Date.now() - dbTierCache.at < 10_000) return dbTierCache.map;
+  const map = new Map<number, string>();
+  try {
+    const rows = db.prepare("SELECT proxmox_vmid, backup_tier FROM hosts WHERE proxmox_vmid IS NOT NULL AND backup_tier != ''").all() as Array<{ proxmox_vmid: number; backup_tier: string }>;
+    for (const row of rows) map.set(Number(row.proxmox_vmid), row.backup_tier);
+  } catch {
+    // Migration not applied yet (fresh test DBs mid-setup); fall back to env.
+  }
+  dbTierCache = { at: Date.now(), map };
+  return map;
+}
+
 function workloadTier(vmid: unknown) {
   const id = Number(vmid);
+  const fromInventory = dbTierMap().get(id);
+  if (fromInventory) return fromInventory;
   const tier0 = vmidSetFromEnv('WORKLOAD_TIER0_VMIDS');
   const tier1 = vmidSetFromEnv('WORKLOAD_TIER1_VMIDS');
   const tier2 = vmidSetFromEnv('WORKLOAD_TIER2_VMIDS');

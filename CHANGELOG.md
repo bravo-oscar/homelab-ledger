@@ -6,6 +6,35 @@ All notable changes to Homelab Ledger are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (Phase 9b)
+
+- SSH check kinds on the registry: `ssh-disk` (remote `df -P`, degraded at
+  85% and down at 95% or unreachable) and `ssh-systemd`
+  (`systemctl is-active`), via the system ssh binary with BatchMode,
+  connect timeouts, and strictly validated targets — setup guide in
+  `docs/extending-checks.md`
+- Notification providers: `telegram` (bot token + chat id) and `email` — a
+  minimal dependency-free SMTP client (plain/STARTTLS/implicit TLS,
+  AUTH LOGIN), plus `NOTIFICATIONS_MIN_SEVERITY` and
+  `NOTIFICATIONS_QUIET_HOURS` (critical always sends)
+- Containers link to inventory: migration v8 adds
+  `docker_containers.host_id`, matched from the DOCKER_HOSTS label against
+  host names/hostnames at sync; the Containers view gets an "Open device"
+  button
+- Backup-tier membership moves into inventory: `hosts.proxmox_vmid` +
+  `hosts.backup_tier` (editable on the device form) drive the
+  Proxmox freshness tiers, with the `WORKLOAD_TIER*_VMIDS` env vars as
+  fallback for unmapped workloads
+- Discovery scans run as background jobs (`202` + status polling instead of
+  holding the request for minutes), resolve reverse-DNS hostnames for found
+  candidates, and can re-scan one CIDR on a schedule
+  (`DISCOVERY_RESCAN_CIDR`/`_INTERVAL_MS`/`_PORTS`)
+- Dependency-free Prometheus endpoint at `/metrics`: entity counts, one-hot
+  service status, DB size, and per-scheduler last-success timestamps
+- Audit rows now record the entity id from the route; criticality,
+  exposure, proxy mode, TLS mode, and backup tier are validated enums
+  instead of free-form strings
+
 ### Added (Phase 9: operational depth)
 
 - The ledger backs itself up: `VACUUM INTO` snapshots at boot and daily

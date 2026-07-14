@@ -12,7 +12,7 @@ import { startScheduledSelfBackup } from './lib/selfBackup.js';
 import { recordAudit } from './lib/audit.js';
 import { registerBackupRoutes, startScheduledBackupSync } from './routes/backup.js';
 import { registerCheckRoutes } from './routes/checks.js';
-import { registerDiscoveryRoutes } from './routes/discovery.js';
+import { registerDiscoveryRoutes, startScheduledDiscovery } from './routes/discovery.js';
 import { registerDockerRoutes, startScheduledDockerSync } from './routes/docker.js';
 import { registerDnsRoutes } from './routes/dns.js';
 import { registerHostRoutes } from './routes/hosts.js';
@@ -91,6 +91,7 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
         source: 'http',
         action: `${method} ${request.routeOptions.url ?? request.url}`,
         entityType: request.routeOptions.url?.toString() ?? request.url,
+        entityId: (request.params as { id?: string } | undefined)?.id ?? null,
         requestId: request.id,
         after: { statusCode: reply.statusCode },
         notes: `HTTP ${method} ${request.url}`
@@ -139,6 +140,7 @@ async function startServer() {
   const retentionSweeper = startRetentionSweeper();
   const dockerSync = startScheduledDockerSync();
   const selfBackup = startScheduledSelfBackup();
+  const discoveryRescan = startScheduledDiscovery();
 
   const port = Number(process.env.PORT ?? 4010);
   const host = process.env.HOST ?? '127.0.0.1';
@@ -149,6 +151,7 @@ async function startServer() {
     retentionSweeper?.stop();
     dockerSync?.stop();
     selfBackup?.stop();
+    discoveryRescan?.stop();
     await app.close();
     db.close();
   };

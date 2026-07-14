@@ -7,6 +7,7 @@ type ContainersViewProps = {
   docker: DockerContainersResponse | null;
   busy: string | null;
   onSync: () => void;
+  onShowHost: (hostId: number) => void;
 };
 
 function containerStatus(state: string) {
@@ -16,7 +17,7 @@ function containerStatus(state: string) {
   return 'unknown';
 }
 
-export function ContainersView({ docker, busy, onSync }: ContainersViewProps) {
+export function ContainersView({ docker, busy, onSync, onShowHost }: ContainersViewProps) {
   const [query, setQuery] = useState('');
   const [stateFilter, setStateFilter] = useState('all');
   const [updatesOnly, setUpdatesOnly] = useState(false);
@@ -58,6 +59,7 @@ export function ContainersView({ docker, busy, onSync }: ContainersViewProps) {
             <span>{container.status}{container.restart_count > 0 ? ` · ${container.restart_count} restart${container.restart_count === 1 ? '' : 's'}` : ''}</span>
             {container.update_checked_at && <span className="muted">Registry checked <When value={container.update_checked_at} /></span>}
           </div>
+          {container.host_id && <div className="manageActions"><button className="secondary small" onClick={() => onShowHost(container.host_id!)}>Open device{container.host_name ? `: ${container.host_name}` : ''}</button></div>}
         </article>)}
       </div>
     </div>)}

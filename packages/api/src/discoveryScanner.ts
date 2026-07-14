@@ -1,6 +1,7 @@
+import { reverse } from 'node:dns/promises';
 import net from 'node:net';
 
-type Candidate = { ip_address: string; open_ports: string; guessed_kind: string; notes: string };
+type Candidate = { ip_address: string; hostname: string | null; open_ports: string; guessed_kind: string; notes: string };
 
 function ipv4ToNumber(ip: string) {
   const parts = ip.split('.').map(part => Number(part));
@@ -64,17 +65,28 @@ function probe(ip: string, port: number, timeoutMs: number) {
   });
 }
 
-export async function scanCidr(cidr: string, ports: number[], timeoutMs = 650): Promise<Candidate[]> {
+// Runs every input guardrail (CIDR shape, RFC1918, size, ports) without
+// touching the network — used to reject bad requests synchronously before a
+// background scan job starts.
+export function validateScanInput(cidr: string, ports: number[]): { ips: string[]; ports: number[] } {
   const uniquePorts = [...new Set(ports)].filter(port => Number.isInteger(port) && port > 0 && port <= 65535).slice(0, 32);
   if (uniquePorts.length === 0) throw new Error('At least one port is required');
-  const ips = expandCidr(cidr);
+  return { ips: expandCidr(cidr), ports: uniquePorts };
+}
+
+export async function scanCidr(cidr: string, ports: number[], timeoutMs = 650): Promise<Candidate[]> {
+  const { ips, ports: uniquePorts } = validateScanInput(cidr, ports);
   const candidates: Candidate[] = [];
 
   for (const ip of ips) {
     const open = (await Promise.all(uniquePorts.map(port => probe(ip, port, timeoutMs)))).filter((port): port is number => port !== null);
     if (open.length > 0) {
+      // Reverse DNS is best-effort: local resolvers often know LAN names,
+      // and a name beats a bare IP in the review queue.
+      const hostname = await reverse(ip).then(names => names[0] ?? null).catch(() => null);
       candidates.push({
         ip_address: ip,
+        hostname,
         open_ports: JSON.stringify(open.sort((a, b) => a - b)),
         guessed_kind: guessKind(open),
         notes: `Discovered by guarded LAN scan of ${cidr}`

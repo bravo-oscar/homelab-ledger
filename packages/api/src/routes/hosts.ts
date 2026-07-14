@@ -17,8 +17,8 @@ export async function registerHostRoutes(app: FastifyInstance) {
     const body = hostInputSchema.parse(request.body);
     const name = body.name;
     const result = db.prepare(`
-      INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, tags, purchase_date, warranty_expires_at, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO hosts (name, hostname, ip_address, kind, environment, criticality, parent_host_id, tags, purchase_date, warranty_expires_at, proxmox_vmid, backup_tier, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       name,
       body.hostname?.trim() || null,
@@ -30,6 +30,8 @@ export async function registerHostRoutes(app: FastifyInstance) {
       body.tags?.trim() || '',
       body.purchase_date?.trim() || null,
       body.warranty_expires_at?.trim() || null,
+      body.proxmox_vmid || null,
+      body.backup_tier || '',
       body.notes?.trim() || ''
     );
     reply.status(201);
@@ -43,7 +45,7 @@ export async function registerHostRoutes(app: FastifyInstance) {
     const name = body.name;
     db.prepare(`
       UPDATE hosts
-      SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, parent_host_id = ?, tags = ?, purchase_date = ?, warranty_expires_at = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
+      SET name = ?, hostname = ?, ip_address = ?, kind = ?, environment = ?, criticality = ?, parent_host_id = ?, tags = ?, purchase_date = ?, warranty_expires_at = ?, proxmox_vmid = ?, backup_tier = ?, notes = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
       name,
@@ -56,6 +58,8 @@ export async function registerHostRoutes(app: FastifyInstance) {
       body.tags?.trim() || '',
       body.purchase_date?.trim() || null,
       body.warranty_expires_at?.trim() || null,
+      body.proxmox_vmid || null,
+      body.backup_tier || '',
       body.notes?.trim() || '',
       id
     );

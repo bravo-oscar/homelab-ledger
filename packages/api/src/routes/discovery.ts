@@ -1,8 +1,78 @@
 import type { FastifyInstance } from 'fastify';
 import { DEFAULT_DISCOVERY_PORTS_TEXT } from '@homelab-ledger/shared';
 import { db } from '../db.js';
-import { scanCidr } from '../discoveryScanner.js';
-import { badRequest, notFound, requiredString } from '../lib/httpErrors.js';
+import { scanCidr, validateScanInput } from '../discoveryScanner.js';
+import { badRequest, HttpError, notFound, requiredString } from '../lib/httpErrors.js';
+import { markSchedulerDone, markSchedulerStart } from '../lib/schedulerStatus.js';
+
+export type ScanJobStatus = {
+  running: boolean;
+  cidr: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  found: number | null;
+  error: string | null;
+};
+
+// One scan at a time; the job runs detached so a /24 sweep no longer holds an
+// HTTP request open for minutes. The UI polls /api/discovery/scan/status.
+let scanJob: ScanJobStatus = { running: false, cidr: null, startedAt: null, finishedAt: null, found: null, error: null };
+
+function upsertCandidates(candidates: Awaited<ReturnType<typeof scanCidr>>) {
+  const upsert = db.prepare(`
+    INSERT INTO discovery_candidates (ip_address, hostname, open_ports, guessed_kind, notes)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(ip_address) DO UPDATE SET
+      hostname = COALESCE(excluded.hostname, discovery_candidates.hostname),
+      open_ports = excluded.open_ports,
+      guessed_kind = excluded.guessed_kind,
+      notes = excluded.notes,
+      last_seen_at = CURRENT_TIMESTAMP,
+      status = CASE discovery_candidates.status WHEN 'ignored' THEN 'ignored' WHEN 'imported' THEN 'imported' ELSE 'new' END
+  `);
+  for (const candidate of candidates) upsert.run(candidate.ip_address, candidate.hostname, candidate.open_ports, candidate.guessed_kind, candidate.notes);
+}
+
+function startScanJob(cidr: string, ports: number[]) {
+  scanJob = { running: true, cidr, startedAt: new Date().toISOString(), finishedAt: null, found: null, error: null };
+  void (async () => {
+    try {
+      const candidates = await scanCidr(cidr, ports);
+      upsertCandidates(candidates);
+      scanJob = { ...scanJob, running: false, finishedAt: new Date().toISOString(), found: candidates.length };
+    } catch (error) {
+      scanJob = { ...scanJob, running: false, finishedAt: new Date().toISOString(), error: error instanceof Error ? error.message : 'Scan failed' };
+    }
+  })();
+}
+
+export type ScheduledDiscoveryHandle = { stop: () => void };
+
+// Optional standing re-scan of one CIDR (DISCOVERY_RESCAN_CIDR), so
+// last_seen_at stays honest without anyone pressing the button.
+export function startScheduledDiscovery(intervalMs = Number(process.env.DISCOVERY_RESCAN_INTERVAL_MS ?? 86_400_000)): ScheduledDiscoveryHandle | null {
+  if (process.env.DISABLE_SCHEDULER === 'true') return null;
+  const cidr = process.env.DISCOVERY_RESCAN_CIDR?.trim();
+  if (!cidr || !Number.isFinite(intervalMs) || intervalMs <= 0) return null;
+  const ports = String(process.env.DISCOVERY_RESCAN_PORTS || DEFAULT_DISCOVERY_PORTS_TEXT).split(',').map(port => Number(port.trim()));
+
+  const run = () => {
+    if (scanJob.running) return;
+    markSchedulerStart('discovery-rescan');
+    void (async () => {
+      try {
+        const candidates = await scanCidr(cidr, ports);
+        upsertCandidates(candidates);
+        markSchedulerDone('discovery-rescan');
+      } catch (error) {
+        console.error('scheduled discovery rescan failed', error);
+        markSchedulerDone('discovery-rescan', error);
+      }
+    })();
+  };
+  const timer = setInterval(run, intervalMs).unref();
+  return { stop: () => clearInterval(timer) };
+}
 
 type DiscoveryScanInput = {
   cidr?: string;
@@ -18,32 +88,25 @@ type DiscoveryCandidateInput = {
 };
 
 export async function registerDiscoveryRoutes(app: FastifyInstance) {
-  app.post<{ Body: DiscoveryScanInput }>('/api/discovery/scan', async (request) => {
+  app.post<{ Body: DiscoveryScanInput }>('/api/discovery/scan', async (request, reply) => {
     const cidr = requiredString(request.body.cidr, 'cidr');
     const ports = Array.isArray(request.body.ports)
       ? request.body.ports
       : String(request.body.ports || DEFAULT_DISCOVERY_PORTS_TEXT).split(',').map(port => Number(port.trim()));
-    let candidates;
+    if (scanJob.running) throw new HttpError(409, `A scan of ${scanJob.cidr} is already running`);
+    // Guardrail violations (public ranges, oversized CIDRs, bad ports) are
+    // client errors and rejected before the background job starts.
     try {
-      candidates = await scanCidr(cidr, ports);
+      validateScanInput(cidr, ports);
     } catch (error) {
-      // Scanner guardrail violations (public ranges, oversized CIDRs, bad
-      // ports) are client errors, not server faults.
       throw badRequest(error instanceof Error ? error.message : 'Discovery scan failed');
     }
-    const upsert = db.prepare(`
-      INSERT INTO discovery_candidates (ip_address, open_ports, guessed_kind, notes)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT(ip_address) DO UPDATE SET
-        open_ports = excluded.open_ports,
-        guessed_kind = excluded.guessed_kind,
-        notes = excluded.notes,
-        last_seen_at = CURRENT_TIMESTAMP,
-        status = CASE discovery_candidates.status WHEN 'ignored' THEN 'ignored' WHEN 'imported' THEN 'imported' ELSE 'new' END
-    `);
-    for (const candidate of candidates) upsert.run(candidate.ip_address, candidate.open_ports, candidate.guessed_kind, candidate.notes);
-    return { scanned: cidr, found: candidates.length, candidates };
+    startScanJob(cidr, ports);
+    reply.status(202);
+    return { started: true, cidr };
   });
+
+  app.get('/api/discovery/scan/status', async () => scanJob);
 
   app.get('/api/discovery/candidates', async () => {
     return db.prepare(`

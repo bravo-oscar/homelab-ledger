@@ -3,8 +3,26 @@
 Health checks are dispatched through a kind → handler registry in
 `packages/api/src/checkRunner.ts`. The built-in kinds are `http`, `tcp`,
 `smtp`, `heartbeat` (dead-man's-switch ping window), `ping` (system ping
-binary), and `dns` (A/AAAA resolution); new kinds plug into the same incident
-lifecycle, history, and service status rollup without touching the runner.
+binary), `dns` (A/AAAA resolution), `ssh-disk`, and `ssh-systemd`; new kinds
+plug into the same incident lifecycle, history, and service status rollup
+without touching the runner.
+
+## SSH check kinds
+
+`ssh-disk` (target `user@host` or `user@host:/mount`) runs `df -P` remotely
+and grades usage: healthy below 85%, degraded at 85%, down at 95% or when the
+host is unreachable. `ssh-systemd` (target `user@host:unit-name`) runs
+`systemctl is-active`. Both shell out to the system `ssh` binary with
+`BatchMode=yes` (never prompts — missing keys fail fast instead of hanging),
+`ConnectTimeout=5`, and `StrictHostKeyChecking=accept-new`.
+
+Setup: create a low-privilege account on the target, and give the user
+running the ledger a passwordless key for it
+(`ssh-keygen && ssh-copy-id monitor@host`). Test with
+`ssh -o BatchMode=yes monitor@host df -P /` from the ledger machine first —
+if that works, the check works. Targets are strictly validated (no spaces,
+quotes, or leading dashes), so arbitrary remote commands cannot be smuggled
+through check targets.
 
 ## The handler contract
 

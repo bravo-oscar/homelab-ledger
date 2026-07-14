@@ -287,6 +287,43 @@ describe('ping and dns kinds', () => {
   });
 });
 
+describe('ssh kinds', () => {
+  it('registers ssh-disk and ssh-systemd', async () => {
+    const { runner } = await setup();
+    expect(runner.registeredCheckKinds()).toEqual(expect.arrayContaining(['ssh-disk', 'ssh-systemd']));
+  });
+
+  it('parses ssh targets and rejects garbage', async () => {
+    const { runner } = await setup();
+    expect(runner.parseSshTarget('backup@nas.local')).toEqual({ userHost: 'backup@nas.local', extra: null });
+    expect(runner.parseSshTarget('backup@nas.local:/srv/tank')).toEqual({ userHost: 'backup@nas.local', extra: '/srv/tank' });
+    expect(runner.parseSshTarget('nas:/data')).toEqual({ userHost: 'nas', extra: '/data' });
+    expect(runner.parseSshTarget('root@host:smbd')).toEqual({ userHost: 'root@host', extra: 'smbd' });
+    expect(runner.parseSshTarget('-oProxyCommand=evil@host')).toBeNull();
+    expect(runner.parseSshTarget('user@host; rm -rf /')).toBeNull();
+  });
+
+  it('parses df output and grades disk usage', async () => {
+    const { runner } = await setup();
+    const output = 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 100000000 42000000 58000000 42% /';
+    expect(runner.parseDfOutput(output)).toEqual({ usedPercent: 42, availableKb: 58000000 });
+    expect(runner.parseDfOutput('garbage')).toBeNull();
+
+    expect(runner.diskOutcome('/', { usedPercent: 42, availableKb: 58000000 }).status).toBe('healthy');
+    expect(runner.diskOutcome('/', { usedPercent: 88, availableKb: 1000000 }).status).toBe('degraded');
+    expect(runner.diskOutcome('/', { usedPercent: 97, availableKb: 100000 }).status).toBe('down');
+  });
+
+  it('returns unknown for malformed ssh-disk targets without connecting', async () => {
+    const { runner, db } = await setup();
+    const service = db.prepare("INSERT INTO services (name) VALUES ('SSH Service')").run();
+    const check = db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'ssh-disk', 'user@host:relative/path')").run(service.lastInsertRowid);
+    const result = await runner.runCheckById(Number(check.lastInsertRowid));
+    expect(result?.status).toBe('unknown');
+    expect(result?.message).toContain('absolute path');
+  });
+});
+
 describe('isTlsFailure', () => {
   it('classifies certificate failures as TLS and plain unreachability as not', async () => {
     const { runner } = await setup();
