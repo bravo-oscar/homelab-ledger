@@ -272,6 +272,7 @@ describe('API integration smoke', () => {
   it('JSON import restores an export into a fresh install and regenerates heartbeat tokens', async () => {
     const source = await startApi();
     const host = await jsonInject<{ id: number }>(source.app, '/api/hosts', { method: 'POST', body: { name: 'restore-host' } });
+    await jsonInject(source.app, `/api/hosts/${host.body.id}/interfaces`, { method: 'POST', body: { ip_address: '10.9.8.7', vlan: 'restore-test', role: 'api' } });
     const service = await jsonInject<{ id: number }>(source.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'restore-service', url: 'http://restore.local/' } });
     const upstream = await jsonInject<{ id: number }>(source.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'restore-upstream' } });
     await jsonInject(source.app, '/api/dependencies', { method: 'POST', body: { service_id: service.body.id, depends_on_service_id: upstream.body.id, notes: 'restore dep' } });
@@ -287,12 +288,14 @@ describe('API integration smoke', () => {
     const replaced = await jsonInject<{ ok: boolean; imported: Record<string, number>; heartbeatTokensRegenerated: number }>(target.app, '/api/import/json?replace=true', { method: 'POST', body: exported.body });
     expect(replaced.statusCode).toBe(200);
     expect(replaced.body.imported.hosts).toBe(1);
+    expect(replaced.body.imported.hostInterfaces).toBe(1);
     expect(replaced.body.imported.services).toBe(2);
     expect(replaced.body.imported.dependencies).toBe(1);
     expect(replaced.body.heartbeatTokensRegenerated).toBe(1);
 
-    const hosts = await jsonInject<Array<{ name: string }>>(target.app, '/api/hosts');
+    const hosts = await jsonInject<Array<{ name: string; interfaces?: Array<{ ip_address: string }> }>>(target.app, '/api/hosts');
     expect(hosts.body.map(item => item.name)).toEqual(['restore-host']);
+    expect(hosts.body[0].interfaces?.map(item => item.ip_address)).toEqual(['10.9.8.7']);
     const deps = await jsonInject<Array<{ service_name: string; depends_on_service_name: string }>>(target.app, '/api/dependencies');
     expect(deps.body[0].service_name).toBe('restore-service');
 
