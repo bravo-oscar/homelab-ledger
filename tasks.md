@@ -31,3 +31,22 @@ checks, incidents as a system of record. Plan: `docs/phase-8-plan.md`
 - Branch: main (Phase 9b uncommitted)
 - Last update: 2026-07-13
 - Blockers: None.
+
+## Private HomeOps Inventory Sprint - 2026-09-01
+
+Goal: turn Claw's new multi-VLAN visibility into a safe Homelab Ledger operating loop.
+
+## Progress
+- [x] Step 1: Confirm Claw can see management, IoT/DMZ, and user LAN interfaces
+- [x] Step 2: Run read-only TCP census across directly connected local VLANs
+- [x] Step 3: Push discovered endpoints into Ledger's discovery review queue, not live host inventory
+- [x] Step 4: Write private census report under ignored `data/`
+- [x] Step 5: Clean live Ledger data quality issues: archive demo rows, merge duplicate Proxmox records, normalize criticality casing
+- [x] Step 6: Add multi-homed host/interface modeling so one device can own several VLAN IPs
+- [x] Step 7: Improve discovery scanner with bounded concurrency, progress/status, stale-lock recovery, HTTP title/server capture, and known-host matching
+- [ ] Step 8: Review/import core infra candidates first, then service platforms, then IoT devices
+- [x] Step 9: Add first useful checks/risk rules for plain HTTP management UIs, SMB exposure, SSH exposure, stale backups, and missing runbooks -> Status: Repo implementation done, deployment blocked by SSH access
+
+## Private Data Handling
+- Real census details stay in ignored `data/` or the private Ledger database.
+- Tracked docs/tasks should describe workflow and engineering work only, not private IP maps.

@@ -228,9 +228,11 @@ textarea { min-height: 78px; resize: vertical; }
 .tagChip { background: var(--blue-tint); color: var(--pill-blue-text); box-shadow: none; padding: 4px 10px; font-size: .78rem; font-weight: 700; border-radius: 999px; }
 .checkMessage { margin: 8px 0 0; color: var(--text-dim); font-size: .88rem; }
 .routeIntent { margin: 8px 0; color: var(--pill-blue-text); font-size: .88rem; font-weight: 700; }
-.badgeRow, .serviceChips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.badgeRow, .serviceChips, .interfaceChips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .serviceChips { margin: 8px 0 0; }
 .serviceChips .status { text-transform: none; border: 0; box-shadow: none; cursor: pointer; margin: 0; }
+.interfaceChips { margin: 8px 0 0; }
+.interfaceChips span { border: 1px solid var(--panel-border); border-radius: 999px; background: var(--inset-bg); color: var(--text-dim); padding: 4px 9px; font-size: .78rem; }
 dl { margin: 14px 0 0; display: grid; gap: 10px; }
 dt { color: var(--text-soft); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em; }
 dd { margin: 3px 0 0; color: var(--text); }

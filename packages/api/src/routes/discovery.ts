@@ -10,13 +10,29 @@ export type ScanJobStatus = {
   cidr: string | null;
   startedAt: string | null;
   finishedAt: string | null;
+  scannedHosts: number;
+  totalHosts: number;
   found: number | null;
   error: string | null;
+  cancelRequested: boolean;
 };
 
 // One scan at a time; the job runs detached so a /24 sweep no longer holds an
 // HTTP request open for minutes. The UI polls /api/discovery/scan/status.
-let scanJob: ScanJobStatus = { running: false, cidr: null, startedAt: null, finishedAt: null, found: null, error: null };
+let scanJob: ScanJobStatus = { running: false, cidr: null, startedAt: null, finishedAt: null, scannedHosts: 0, totalHosts: 0, found: null, error: null, cancelRequested: false };
+let activeScanAbort: AbortController | null = null;
+
+function existingHostByIp(ipAddress: string) {
+  return db.prepare(`
+    SELECT id, name FROM hosts WHERE ip_address = ?
+    UNION
+    SELECT hosts.id, hosts.name
+    FROM host_interfaces
+    JOIN hosts ON hosts.id = host_interfaces.host_id
+    WHERE host_interfaces.ip_address = ?
+    LIMIT 1
+  `).get(ipAddress, ipAddress) as { id: number; name: string } | undefined;
+}
 
 function upsertCandidates(candidates: Awaited<ReturnType<typeof scanCidr>>) {
   const upsert = db.prepare(`
@@ -30,18 +46,31 @@ function upsertCandidates(candidates: Awaited<ReturnType<typeof scanCidr>>) {
       last_seen_at = CURRENT_TIMESTAMP,
       status = CASE discovery_candidates.status WHEN 'ignored' THEN 'ignored' WHEN 'imported' THEN 'imported' ELSE 'new' END
   `);
-  for (const candidate of candidates) upsert.run(candidate.ip_address, candidate.hostname, candidate.open_ports, candidate.guessed_kind, candidate.notes);
+  for (const candidate of candidates) {
+    const matchedHost = existingHostByIp(candidate.ip_address);
+    const matchNote = matchedHost ? `matches existing host ${matchedHost.name} (#${matchedHost.id})` : 'no existing host match';
+    upsert.run(candidate.ip_address, candidate.hostname, candidate.open_ports, candidate.guessed_kind, `${candidate.notes}; ${matchNote}`);
+  }
 }
 
-function startScanJob(cidr: string, ports: number[]) {
-  scanJob = { running: true, cidr, startedAt: new Date().toISOString(), finishedAt: null, found: null, error: null };
+function startScanJob(cidr: string, ports: number[], totalHosts: number) {
+  const abort = new AbortController();
+  activeScanAbort = abort;
+  scanJob = { running: true, cidr, startedAt: new Date().toISOString(), finishedAt: null, scannedHosts: 0, totalHosts, found: null, error: null, cancelRequested: false };
   void (async () => {
     try {
-      const candidates = await scanCidr(cidr, ports);
+      const candidates = await scanCidr(cidr, ports, {
+        signal: abort.signal,
+        onProgress: progress => {
+          scanJob = { ...scanJob, ...progress };
+        }
+      });
       upsertCandidates(candidates);
       scanJob = { ...scanJob, running: false, finishedAt: new Date().toISOString(), found: candidates.length };
     } catch (error) {
       scanJob = { ...scanJob, running: false, finishedAt: new Date().toISOString(), error: error instanceof Error ? error.message : 'Scan failed' };
+    } finally {
+      activeScanAbort = null;
     }
   })();
 }
@@ -97,16 +126,23 @@ export async function registerDiscoveryRoutes(app: FastifyInstance) {
     // Guardrail violations (public ranges, oversized CIDRs, bad ports) are
     // client errors and rejected before the background job starts.
     try {
-      validateScanInput(cidr, ports);
+      const validation = validateScanInput(cidr, ports);
+      startScanJob(cidr, ports, validation.ips.length);
     } catch (error) {
       throw badRequest(error instanceof Error ? error.message : 'Discovery scan failed');
     }
-    startScanJob(cidr, ports);
     reply.status(202);
     return { started: true, cidr };
   });
 
   app.get('/api/discovery/scan/status', async () => scanJob);
+
+  app.post('/api/discovery/scan/cancel', async () => {
+    if (!scanJob.running) return scanJob;
+    scanJob = { ...scanJob, cancelRequested: true, error: 'scan cancelled' };
+    activeScanAbort?.abort();
+    return scanJob;
+  });
 
   app.get('/api/discovery/candidates', async () => {
     return db.prepare(`

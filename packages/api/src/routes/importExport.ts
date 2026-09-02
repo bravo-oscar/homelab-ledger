@@ -110,6 +110,7 @@ export async function registerImportExportRoutes(app: FastifyInstance) {
       schemaVersion: 1,
       exportedAt,
       hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
+      hostInterfaces: db.prepare('SELECT * FROM host_interfaces ORDER BY host_id, vlan, role, ip_address').all(),
       services: db.prepare('SELECT * FROM services ORDER BY id').all(),
       discoveryCandidates: db.prepare('SELECT * FROM discovery_candidates ORDER BY id').all(),
       // Heartbeat targets are bearer tokens for the unauthenticated ping

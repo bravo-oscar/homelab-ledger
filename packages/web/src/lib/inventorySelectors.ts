@@ -24,7 +24,8 @@ export function filterHosts(hosts: Host[], services: Service[], filters: Invento
   const query = filters.search.toLowerCase();
   return hosts.filter(host => {
     const linked = services.filter(service => service.host_id === host.id);
-    const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, host.tags, ...linked.map(service => service.name)].join(' ').toLowerCase();
+    const interfaceTokens = host.interfaces?.flatMap(iface => [iface.ip_address, iface.hostname, iface.mac_address, iface.vlan, iface.role, iface.notes]) ?? [];
+    const haystack = [host.name, host.hostname, host.ip_address, host.kind, host.notes, host.tags, ...interfaceTokens, ...linked.map(service => service.name)].join(' ').toLowerCase();
     const matchesSelected = filters.selectedHostId === null || host.id === filters.selectedHostId;
     return matchesSelected && haystack.includes(query);
   });

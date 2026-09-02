@@ -5,6 +5,7 @@ export type DashboardRiskItem = {
   text: string;
   serviceId: number;
   action: string;
+  target?: 'service' | 'recovery' | 'discovery';
 };
 
 type DashboardRiskRadarProps = {

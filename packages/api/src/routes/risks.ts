@@ -1,6 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 
+function parsePorts(value: string) {
+  try {
+    const parsed = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((port): port is number => Number.isInteger(port));
+  } catch {
+    return [];
+  }
+}
+
 export async function registerRisksRoutes(app: FastifyInstance) {
   app.get('/api/risks', async () => {
     const rows = db.prepare(`
@@ -58,6 +68,24 @@ export async function registerRisksRoutes(app: FastifyInstance) {
     `).all() as Array<{ service_id?: number; service_name?: string; source_name: string; external_id: string; status: string; age_days: number }>;
     for (const artifact of staleArtifacts) {
       risks.push({ serviceId: artifact.service_id ?? null, level: artifact.status === 'failed' ? 'down' : 'degraded', message: `${artifact.service_name ?? artifact.source_name}: backup artifact ${artifact.external_id} needs review (${artifact.age_days}d old)` });
+    }
+
+    const discoveryCandidates = db.prepare(`
+      SELECT id, ip_address, open_ports, guessed_kind, notes
+      FROM discovery_candidates
+      WHERE status IN ('new', 'reviewing')
+      ORDER BY last_seen_at DESC
+      LIMIT 100
+    `).all() as Array<{ id: number; ip_address: string; open_ports: string; guessed_kind: string; notes: string }>;
+    for (const candidate of discoveryCandidates) {
+      const ports = new Set(parsePorts(candidate.open_ports));
+      const label = `${candidate.ip_address}${candidate.guessed_kind ? ` (${candidate.guessed_kind})` : ''}`;
+      if (ports.has(80) || ports.has(8080)) risks.push({ serviceId: null, level: 'degraded', message: `${label} exposes a likely plain HTTP management UI` });
+      if (ports.has(445) || ports.has(139)) risks.push({ serviceId: null, level: 'degraded', message: `${label} exposes SMB and needs ownership/backups reviewed` });
+      if (ports.has(22)) risks.push({ serviceId: null, level: 'unknown', message: `${label} exposes SSH and needs owner/runbook review` });
+      if (!candidate.notes.includes('matches existing host') && (ports.has(80) || ports.has(443) || ports.has(8006) || ports.has(8123) || ports.has(11434))) {
+        risks.push({ serviceId: null, level: 'unknown', message: `${label} is a service-looking discovery candidate not mapped to inventory yet` });
+      }
     }
     return risks;
   });

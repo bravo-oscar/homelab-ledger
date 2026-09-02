@@ -79,6 +79,23 @@ describe('API integration smoke', () => {
     expect(created.statusCode).toBe(201);
     expect(created.body.name).toBe('api-test-host');
 
+    const hostInterface = await jsonInject<{ id: number; ip_address: string; vlan: string; role: string }>(api.app, `/api/hosts/${created.body.id}/interfaces`, { method: 'POST', body: { ip_address: '192.168.13.22', vlan: 'iot', role: 'haos-iot' } });
+    expect(hostInterface.statusCode).toBe(201);
+    expect(hostInterface.body).toMatchObject({ ip_address: '192.168.13.22', vlan: 'iot', role: 'haos-iot' });
+
+    const hosts = await jsonInject<Array<{ id: number; interfaces: Array<{ ip_address: string }> }>>(api.app, '/api/hosts');
+    expect(hosts.statusCode).toBe(200);
+    expect(hosts.body.find(host => host.id === created.body.id)?.interfaces).toContainEqual(expect.objectContaining({ ip_address: '192.168.13.22' }));
+
+    const scanStatus = await jsonInject<{ running: boolean; scannedHosts: number; totalHosts: number; found: number | null }>(api.app, '/api/discovery/scan/status');
+    expect(scanStatus.statusCode).toBe(200);
+    expect(scanStatus.body).toMatchObject({ running: false, scannedHosts: 0, totalHosts: 0, found: null });
+    const cancelScan = await jsonInject<{ running: boolean }>(api.app, '/api/discovery/scan/cancel', { method: 'POST' });
+    expect(cancelScan.statusCode).toBe(200);
+    expect(cancelScan.body.running).toBe(false);
+    const discoveryCandidate = await jsonInject<{ id: number }>(api.app, '/api/discovery/candidates', { method: 'POST', body: { ip_address: '192.168.13.44', open_ports: '[22,80,445]', guessed_kind: 'network-device', notes: 'no existing host match' } });
+    expect(discoveryCandidate.statusCode).toBe(201);
+
     const service = await jsonInject<{ id: number; name: string }>(api.app, '/api/services', { method: 'POST', body: { host_id: created.body.id, name: 'api-test-service', kind: 'web', url: 'http://127.0.0.1:1', criticality: 'high' } });
     expect(service.statusCode).toBe(201);
 
@@ -135,6 +152,9 @@ describe('API integration smoke', () => {
     const risks = await jsonInject<Array<{ serviceId: number; message: string }>>(api.app, '/api/risks');
     expect(risks.statusCode).toBe(200);
     expect(risks.body.some(risk => risk.message.includes('insecure HTTP'))).toBe(true);
+    expect(risks.body.some(risk => risk.message.includes('plain HTTP management UI'))).toBe(true);
+    expect(risks.body.some(risk => risk.message.includes('exposes SMB'))).toBe(true);
+    expect(risks.body.some(risk => risk.message.includes('exposes SSH'))).toBe(true);
 
     const audit = await jsonInject<Array<{ action: string; entity_type: string }>>(api.app, '/api/audit-log');
     expect(audit.statusCode).toBe(200);
@@ -155,10 +175,11 @@ describe('API integration smoke', () => {
     expect(dns.body.checked).toBe(1);
     expect(dns.body.results[0].status).toBe('missing');
 
-    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }>; services: Array<{ name: string }> }>(api.app, '/api/export');
+    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }>; hostInterfaces: Array<{ ip_address: string }>; services: Array<{ name: string }> }>(api.app, '/api/export');
     expect(exported.statusCode).toBe(200);
     expect(exported.body.schemaVersion).toBe(1);
     expect(exported.body.hosts.some(host => host.name === 'api-test-host')).toBe(true);
+    expect(exported.body.hostInterfaces.some(iface => iface.ip_address === '192.168.13.22')).toBe(true);
     expect(exported.body.services.some(item => item.name === 'api-test-service')).toBe(true);
   });
 
