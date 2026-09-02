@@ -9,6 +9,7 @@ type ImportInput = { csv?: string };
 // the restore transaction and integrity is verified before COMMIT.
 const IMPORT_TABLES: Array<{ key: string; table: string }> = [
   { key: 'hosts', table: 'hosts' },
+  { key: 'hostInterfaces', table: 'host_interfaces' },
   { key: 'services', table: 'services' },
   { key: 'discoveryCandidates', table: 'discovery_candidates' },
   { key: 'checks', table: 'checks' },
