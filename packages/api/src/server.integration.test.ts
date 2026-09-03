@@ -436,7 +436,7 @@ describe('API integration smoke', () => {
 
   it('keeps deleted derived checks deleted, prunes on URL change, and closes incidents on service delete', async () => {
     const api = await startApi();
-    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'derive-host' } });
+    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'derive-host', ip_address: '127.0.0.1' } });
     const service = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'derive-service', url: 'http://first.local/' } });
 
     type CheckRowOut = { id: number; service_id: number; target: string };
@@ -458,6 +458,22 @@ describe('API integration smoke', () => {
     const pruned = await listChecks(second.body.id);
     expect(pruned.map(item => item.target)).toContain('http://new.local/');
     expect(pruned.map(item => item.target)).not.toContain('http://old.local/');
+
+    // CSV upserts use the same pruning path when removing URL-derived checks.
+    const importCsv = (url: string) => `record_type,service_name,service_device_name,service_kind,service_url,service_port,target_host,target_port
+service,csv-prune-service,derive-host,app,${url},1234,derive-host,1234
+`;
+    expect((await jsonInject(api.app, '/api/import/inventory', { method: 'POST', body: { csv: importCsv('http://csv-old.local/') } })).statusCode).toBe(200);
+    const csvService = (await jsonInject<Array<{ id: number; name: string }>>(api.app, '/api/services')).body.find(item => item.name === 'csv-prune-service')!;
+    expect((await listChecks(csvService.id)).map(item => item.target)).toContain('http://csv-old.local/');
+
+    const tcpOnlyCsv = `record_type,service_name,service_device_name,service_kind,service_url,service_port,target_host,target_port
+service,csv-prune-service,derive-host,app,,1234,derive-host,1234
+`;
+    expect((await jsonInject(api.app, '/api/import/inventory', { method: 'POST', body: { csv: tcpOnlyCsv } })).statusCode).toBe(200);
+    const csvPruned = await listChecks(csvService.id);
+    expect(csvPruned.map(item => item.target)).not.toContain('http://csv-old.local/');
+    expect(csvPruned.map(item => item.target)).toContain('127.0.0.1:1234');
 
     // Deleting a service resolves its open incidents instead of orphaning them.
     api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes) VALUES (?, 'orphan-test', 'warning', 'open', '')").run(second.body.id);

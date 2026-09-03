@@ -1,6 +1,6 @@
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import { db } from './db.js';
-import { syncUrlChecks } from './checkRunner.js';
+import { derivedChecksForService, syncUrlChecks, type DerivableService } from './checkRunner.js';
 
 const proxyBaseDomain = process.env.PROXY_BASE_DOMAIN ?? DEFAULT_PROXY_BASE_DOMAIN;
 
@@ -75,6 +75,26 @@ function serviceIdByName(name: string) {
   if (!name) return null;
   const row = db.prepare('SELECT id FROM services WHERE name = ?').get(name) as { id: number } | undefined;
   return row?.id ?? null;
+}
+
+function derivableServiceByName(name: string): DerivableService | undefined {
+  return db.prepare(`
+    SELECT services.id, services.kind, services.url, services.port, services.desired_hostname, services.proxy_mode,
+      hosts.ip_address AS host_ip, hosts.hostname
+    FROM services
+    LEFT JOIN hosts ON hosts.id = services.host_id
+    WHERE services.name = ?
+  `).get(name) as DerivableService | undefined;
+}
+
+function pruneStaleDerivedChecks(before: DerivableService | undefined, after: DerivableService | undefined) {
+  if (!before || !after) return;
+  const afterKeys = new Set(derivedChecksForService(after).map(check => `${check.kind}:${check.target}`));
+  for (const stale of derivedChecksForService(before)) {
+    if (!afterKeys.has(`${stale.kind}:${stale.target}`)) {
+      db.prepare('DELETE FROM checks WHERE service_id = ? AND kind = ? AND target = ?').run(after.id, stale.kind, stale.target);
+    }
+  }
 }
 
 function nullable(value: string) {
@@ -207,6 +227,7 @@ export function importInventoryCsv(csv: string) {
       const deviceName = row.service_device_name?.trim() || row.device_name?.trim() || '';
       const hostId = hostIdByName(deviceName);
       if (deviceName && !hostId) errors.push(`Service ${name}: device not found: ${deviceName}`);
+      const before = derivableServiceByName(name);
       upsertService.run(
         hostId,
         name,
@@ -228,6 +249,7 @@ export function importInventoryCsv(csv: string) {
         row.runbook?.trim() || '',
         row.service_notes?.trim() || ''
       );
+      pruneStaleDerivedChecks(before, derivableServiceByName(name));
       services += 1;
     }
 
