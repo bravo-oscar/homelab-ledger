@@ -39,12 +39,21 @@ Web defaults to `http://localhost:5173`.
 The core roadmap (inventory, health checks, backup awareness, dependency map) is implemented:
 
 - Host/service inventory with criticality, runbooks, and rollback plans
-- HTTP/HTTPS, TCP, SMTP, and TLS-expiry health checks on a scheduler, with a pluggable check-kind registry (`docs/extending-checks.md`)
-- Automatic incident open/resolve lifecycle
+- HTTP/HTTPS, TCP, SMTP, TLS-expiry, heartbeat, ping, DNS, and SSH (disk/systemd)
+  health checks on a scheduler, with a pluggable check-kind registry
+  (`docs/extending-checks.md`)
+- Incidents as a system of record: automatic open/resolve, manual create/edit,
+  acknowledge, root-cause suppression, and maintenance windows
+- Notifications over webhook, Telegram, and email, with per-severity floor and
+  quiet hours
 - Backup policies, recovery points, restore-order planning, and risk flags
-- Read-only Proxmox/PBS and pfSense connectors with scheduled backup-artifact sync
+- The ledger's own recovery story: scheduled self-backup (VACUUM INTO),
+  download, and full JSON export/restore (with a pre-wipe safety snapshot)
+- Read-only Proxmox/PBS and pfSense connectors with scheduled backup-artifact
+  sync; a Docker connector with a Containers view linked to inventory
 - Dependency graph, blast-radius, and host-impact views
-- CSV import (preview-first), JSON export, network discovery scan
+- CSV import (preview-first), JSON import/export, background network discovery
+- `/metrics` Prometheus exposition and an append-only audit log
 - Docker/LXC deployment assets and GitHub Actions CI
 
 See `ROADMAP.md`, `docs/product-plan.md`, and `docs/deployment.md`.
@@ -81,6 +90,7 @@ issue templates. See `CONTRIBUTING.md` for local setup and PR expectations.
 
 ## Project Status
 
-Early but usable (v0.1.0). The repo is public for testers — expect rough edges,
-and keep your real inventory in your own private database, not in forks of this
-repo. The packaging history lives in `docs/public-release-plan.md`.
+Usable and actively developed (v0.2.0; see `CHANGELOG.md` for the in-progress
+work since). The repo is public for testers — expect rough edges, and keep your
+real inventory in your own private database, not in forks of this repo. The
+packaging history lives in `docs/public-release-plan.md`.

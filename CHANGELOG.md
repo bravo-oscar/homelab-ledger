@@ -6,6 +6,49 @@ All notable changes to Homelab Ledger are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (UI revamp + hardening)
+
+- **Command palette** (`⌘K` / `Ctrl-K`, or the header Search button): keyboard-first
+  jump to any view, device, service, or quick action, with live filtering
+- **Dashboard cockpit**: the eight stacked panels collapse into a focused
+  hierarchy — KPI row, a single prioritized **Action Plan** (which supersedes
+  the former Operator Brief, Next Actions, and Risk Radar), posture detail, and
+  the data-quality punch list
+- Refreshed visual system: a shape/spacing/elevation token scale, a flat
+  primary/secondary/ghost button hierarchy with visible focus rings, an SVG
+  icon set replacing the Unicode nav glyphs, and an icon-based theme control
+- **Mobile navigation drawer**: the side nav becomes an off-canvas drawer with a
+  hamburger toggle and dimmed backdrop below 980px (was a cramped scrolling strip)
+- **Loading affordances**: a slim top progress bar during any fetch, skeleton
+  rows for the inventory lists, and a per-view error boundary so one view's
+  render error no longer blanks the whole shell
+- Pre-wipe safety snapshot: a destructive `?replace=true` JSON restore now takes
+  a self-backup first and returns its name as `safetyBackup`
+
+### Internal / quality
+
+- Web entity types (`Host`, `Service`, `Check`, `RecoveryPoint`) are now derived
+  from the shared Zod schemas, so the enums and field shapes have a single source
+  of truth and schema drift surfaces as a type error
+- ESLint (flat config: typescript-eslint + react-hooks) with a `lint` script and
+  a CI lint step; Node `engines` (`>=24`) and `.nvmrc`
+- New unit tests for the previously-untested connector parsers
+  (`proxmoxClient`, `pfsenseClient`) and the CSV `importer`; fixed a flaky SMTP
+  test. Test suite: 127 API + 83 web
+
+### Changed
+
+- Suppressed downstream incidents are **promoted to independent, visible
+  incidents** once their root incident clears but the service is still failing
+  on its own (previously they could sit silent or auto-resolve unnoticed)
+- Explicit 50 MB request body limit (`BODY_LIMIT_BYTES`); large exports/imports
+  no longer `413`
+- Manual check runs are serialized with the scheduler, preventing a transient
+  incident flap; constraint conflicts return a friendly, non-leaky message
+- Process-level `unhandledRejection` / `uncaughtException` logging safety net
+- README status/feature list and version brought up to date; Node `engines`
+  (`>=24`) and `.nvmrc` pinned
+
 ### Added (Phase 9b)
 
 - SSH check kinds on the registry: `ssh-disk` (remote `df -P`, degraded at
