@@ -79,6 +79,23 @@ describe('API integration smoke', () => {
     expect(created.statusCode).toBe(201);
     expect(created.body.name).toBe('api-test-host');
 
+    const hostInterface = await jsonInject<{ id: number; ip_address: string; vlan: string; role: string }>(api.app, `/api/hosts/${created.body.id}/interfaces`, { method: 'POST', body: { ip_address: '192.168.13.22', vlan: 'iot', role: 'haos-iot' } });
+    expect(hostInterface.statusCode).toBe(201);
+    expect(hostInterface.body).toMatchObject({ ip_address: '192.168.13.22', vlan: 'iot', role: 'haos-iot' });
+
+    const hosts = await jsonInject<Array<{ id: number; interfaces: Array<{ ip_address: string }> }>>(api.app, '/api/hosts');
+    expect(hosts.statusCode).toBe(200);
+    expect(hosts.body.find(host => host.id === created.body.id)?.interfaces).toContainEqual(expect.objectContaining({ ip_address: '192.168.13.22' }));
+
+    const scanStatus = await jsonInject<{ running: boolean; scannedHosts: number; totalHosts: number; found: number | null }>(api.app, '/api/discovery/scan/status');
+    expect(scanStatus.statusCode).toBe(200);
+    expect(scanStatus.body).toMatchObject({ running: false, scannedHosts: 0, totalHosts: 0, found: null });
+    const cancelScan = await jsonInject<{ running: boolean }>(api.app, '/api/discovery/scan/cancel', { method: 'POST' });
+    expect(cancelScan.statusCode).toBe(200);
+    expect(cancelScan.body.running).toBe(false);
+    const discoveryCandidate = await jsonInject<{ id: number }>(api.app, '/api/discovery/candidates', { method: 'POST', body: { ip_address: '192.168.13.44', open_ports: '[22,80,445]', guessed_kind: 'network-device', notes: 'no existing host match' } });
+    expect(discoveryCandidate.statusCode).toBe(201);
+
     const service = await jsonInject<{ id: number; name: string }>(api.app, '/api/services', { method: 'POST', body: { host_id: created.body.id, name: 'api-test-service', kind: 'web', url: 'http://127.0.0.1:1', criticality: 'high' } });
     expect(service.statusCode).toBe(201);
 
@@ -135,6 +152,9 @@ describe('API integration smoke', () => {
     const risks = await jsonInject<Array<{ serviceId: number; message: string }>>(api.app, '/api/risks');
     expect(risks.statusCode).toBe(200);
     expect(risks.body.some(risk => risk.message.includes('insecure HTTP'))).toBe(true);
+    expect(risks.body.some(risk => risk.message.includes('plain HTTP management UI'))).toBe(true);
+    expect(risks.body.some(risk => risk.message.includes('exposes SMB'))).toBe(true);
+    expect(risks.body.some(risk => risk.message.includes('exposes SSH'))).toBe(true);
 
     const audit = await jsonInject<Array<{ action: string; entity_type: string }>>(api.app, '/api/audit-log');
     expect(audit.statusCode).toBe(200);
@@ -155,10 +175,11 @@ describe('API integration smoke', () => {
     expect(dns.body.checked).toBe(1);
     expect(dns.body.results[0].status).toBe('missing');
 
-    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }>; services: Array<{ name: string }> }>(api.app, '/api/export');
+    const exported = await jsonInject<{ schemaVersion: number; hosts: Array<{ name: string }>; hostInterfaces: Array<{ ip_address: string }>; services: Array<{ name: string }> }>(api.app, '/api/export');
     expect(exported.statusCode).toBe(200);
     expect(exported.body.schemaVersion).toBe(1);
     expect(exported.body.hosts.some(host => host.name === 'api-test-host')).toBe(true);
+    expect(exported.body.hostInterfaces.some(iface => iface.ip_address === '192.168.13.22')).toBe(true);
     expect(exported.body.services.some(item => item.name === 'api-test-service')).toBe(true);
   });
 
@@ -253,6 +274,7 @@ describe('API integration smoke', () => {
   it('JSON import restores an export into a fresh install and regenerates heartbeat tokens', async () => {
     const source = await startApi();
     const host = await jsonInject<{ id: number }>(source.app, '/api/hosts', { method: 'POST', body: { name: 'restore-host' } });
+    await jsonInject(source.app, `/api/hosts/${host.body.id}/interfaces`, { method: 'POST', body: { ip_address: '10.9.8.7', vlan: 'restore-test', role: 'api' } });
     const service = await jsonInject<{ id: number }>(source.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'restore-service', url: 'http://restore.local/' } });
     const upstream = await jsonInject<{ id: number }>(source.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'restore-upstream' } });
     await jsonInject(source.app, '/api/dependencies', { method: 'POST', body: { service_id: service.body.id, depends_on_service_id: upstream.body.id, notes: 'restore dep' } });
@@ -269,6 +291,7 @@ describe('API integration smoke', () => {
     const replaced = await jsonInject<{ ok: boolean; imported: Record<string, number>; heartbeatTokensRegenerated: number; safetyBackup: string | null }>(target.app, '/api/import/json?replace=true', { method: 'POST', body: exported.body });
     expect(replaced.statusCode).toBe(200);
     expect(replaced.body.imported.hosts).toBe(1);
+    expect(replaced.body.imported.hostInterfaces).toBe(1);
     expect(replaced.body.imported.services).toBe(2);
     expect(replaced.body.imported.dependencies).toBe(1);
     expect(replaced.body.heartbeatTokensRegenerated).toBe(1);
@@ -279,8 +302,9 @@ describe('API integration smoke', () => {
     await rm(process.env.LEDGER_BACKUP_DIR!, { recursive: true, force: true });
     delete process.env.LEDGER_BACKUP_DIR;
 
-    const hosts = await jsonInject<Array<{ name: string }>>(target.app, '/api/hosts');
+    const hosts = await jsonInject<Array<{ name: string; interfaces?: Array<{ ip_address: string }> }>>(target.app, '/api/hosts');
     expect(hosts.body.map(item => item.name)).toEqual(['restore-host']);
+    expect(hosts.body[0].interfaces?.map(item => item.ip_address)).toEqual(['10.9.8.7']);
     const deps = await jsonInject<Array<{ service_name: string; depends_on_service_name: string }>>(target.app, '/api/dependencies');
     expect(deps.body[0].service_name).toBe('restore-service');
 
@@ -421,7 +445,7 @@ describe('API integration smoke', () => {
 
   it('keeps deleted derived checks deleted, prunes on URL change, and closes incidents on service delete', async () => {
     const api = await startApi();
-    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'derive-host' } });
+    const host = await jsonInject<{ id: number }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'derive-host', ip_address: '127.0.0.1' } });
     const service = await jsonInject<{ id: number }>(api.app, '/api/services', { method: 'POST', body: { host_id: host.body.id, name: 'derive-service', url: 'http://first.local/' } });
 
     type CheckRowOut = { id: number; service_id: number; target: string };
@@ -443,6 +467,22 @@ describe('API integration smoke', () => {
     const pruned = await listChecks(second.body.id);
     expect(pruned.map(item => item.target)).toContain('http://new.local/');
     expect(pruned.map(item => item.target)).not.toContain('http://old.local/');
+
+    // CSV upserts use the same pruning path when removing URL-derived checks.
+    const importCsv = (url: string) => `record_type,service_name,service_device_name,service_kind,service_url,service_port,target_host,target_port
+service,csv-prune-service,derive-host,app,${url},1234,derive-host,1234
+`;
+    expect((await jsonInject(api.app, '/api/import/inventory', { method: 'POST', body: { csv: importCsv('http://csv-old.local/') } })).statusCode).toBe(200);
+    const csvService = (await jsonInject<Array<{ id: number; name: string }>>(api.app, '/api/services')).body.find(item => item.name === 'csv-prune-service')!;
+    expect((await listChecks(csvService.id)).map(item => item.target)).toContain('http://csv-old.local/');
+
+    const tcpOnlyCsv = `record_type,service_name,service_device_name,service_kind,service_url,service_port,target_host,target_port
+service,csv-prune-service,derive-host,app,,1234,derive-host,1234
+`;
+    expect((await jsonInject(api.app, '/api/import/inventory', { method: 'POST', body: { csv: tcpOnlyCsv } })).statusCode).toBe(200);
+    const csvPruned = await listChecks(csvService.id);
+    expect(csvPruned.map(item => item.target)).not.toContain('http://csv-old.local/');
+    expect(csvPruned.map(item => item.target)).toContain('127.0.0.1:1234');
 
     // Deleting a service resolves its open incidents instead of orphaning them.
     api.db.prepare("INSERT INTO incidents (service_id, title, severity, status, notes) VALUES (?, 'orphan-test', 'warning', 'open', '')").run(second.body.id);

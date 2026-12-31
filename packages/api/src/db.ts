@@ -292,6 +292,28 @@ const migrations: Migration[] = [
       ALTER TABLE hosts ADD COLUMN proxmox_vmid INTEGER;
       ALTER TABLE hosts ADD COLUMN backup_tier TEXT NOT NULL DEFAULT '';
     `
+  },
+  {
+    version: 9,
+    name: 'add_host_interfaces',
+    sql: `
+      CREATE TABLE IF NOT EXISTS host_interfaces (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+        ip_address TEXT NOT NULL,
+        hostname TEXT,
+        mac_address TEXT,
+        vlan TEXT NOT NULL DEFAULT '',
+        role TEXT NOT NULL DEFAULT '',
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(host_id, ip_address)
+      );
+
+      CREATE INDEX IF NOT EXISTS host_interfaces_ip_address ON host_interfaces(ip_address);
+      CREATE INDEX IF NOT EXISTS host_interfaces_host_id ON host_interfaces(host_id);
+    `
   }
 ];
 

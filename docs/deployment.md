@@ -175,8 +175,24 @@ Once a day it also compares each running image's digest against its registry
 badges containers with updates available. Updates are shown, never applied.
 
 If the Ledger runs in Docker itself, mount the socket read-only to watch the
-local host: `-v /var/run/docker.sock:/var/run/docker.sock:ro`. For remote
-hosts, expose the Docker API on a LAN-only tcp port or use an SSH tunnel.
+local host: `-v /var/run/docker.sock:/var/run/docker.sock:ro`.
+
+For remote hosts, do not expose a raw unauthenticated Docker daemon on
+`0.0.0.0:2375`. Docker's remote API is effectively host-root control, even when
+Ledger only performs GET requests. Prefer one of these patterns:
+
+- Put a Docker socket proxy on the Docker host, allow only the API sections
+  Ledger reads (`/containers/json`, container inspect, and image inspect), keep
+  mutating methods disabled, and firewall the proxy so only Ledger can reach it.
+- Use an SSH tunnel from the Ledger host to a loopback-only Docker endpoint on
+  the remote host, then point `DOCKER_HOSTS` at the local tunnel port.
+- Use Docker's TLS-protected remote daemon on `2376` if the deployment has a
+  proper CA/client certificate workflow and firewall rules. Add client TLS
+  support to Ledger before choosing this path.
+
+Unraid bridge-mode containers are unrelated to this setting: bridge mode governs
+how each application container publishes its own ports, while `DOCKER_HOSTS`
+needs access to the host Docker daemon API or a proxy in front of that socket.
 
 ## Heartbeat (dead-man's-switch) checks
 

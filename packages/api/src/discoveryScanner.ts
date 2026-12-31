@@ -1,7 +1,12 @@
 import { reverse } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import pLimit from 'p-limit';
 
 type Candidate = { ip_address: string; hostname: string | null; open_ports: string; guessed_kind: string; notes: string };
+type ScanProgress = { scannedHosts: number; totalHosts: number; found: number };
+type ScanOptions = { timeoutMs?: number; concurrency?: number; signal?: AbortSignal; onProgress?: (progress: ScanProgress) => void };
 
 function ipv4ToNumber(ip: string) {
   const parts = ip.split('.').map(part => Number(part));
@@ -40,6 +45,9 @@ function expandCidr(cidr: string) {
 }
 
 function guessKind(ports: number[]) {
+  if (ports.includes(4010)) return 'homelab-ledger';
+  if (ports.includes(8123)) return 'home-automation';
+  if (ports.includes(11434)) return 'llm-service';
   if (ports.includes(8006)) return 'proxmox';
   if (ports.includes(22) && (ports.includes(80) || ports.includes(443))) return 'network-device';
   if (ports.includes(53)) return 'dns';
@@ -48,8 +56,59 @@ function guessKind(ports: number[]) {
   return ports.length ? 'unknown-device' : 'unknown';
 }
 
-function probe(ip: string, port: number, timeoutMs: number) {
+function webProbeUrl(ip: string, port: number) {
+  if (port === 443 || port === 8006 || port === 8443 || port === 9443) return `https://${ip}:${port}/`;
+  if (port === 80) return `http://${ip}/`;
+  if ([3000, 3001, 4010, 5000, 8080, 8096, 8123].includes(port)) return `http://${ip}:${port}/`;
+  return null;
+}
+
+function textFromTitle(body: string) {
+  const match = body.match(/<title[^>]*>([^<]*)<\/title>/i);
+  return match?.[1]?.replace(/\s+/g, ' ').trim() || '';
+}
+
+function probeHttpMetadata(ip: string, port: number, timeoutMs: number) {
+  const url = webProbeUrl(ip, port);
+  if (!url) return Promise.resolve(null);
+  const client = url.startsWith('https:') ? https : http;
+  return new Promise<{ port: number; title?: string; server?: string } | null>((resolve) => {
+    const request = client.get(url, { timeout: timeoutMs, rejectUnauthorized: false }, response => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', chunk => {
+        if (body.length < 8192) body += chunk;
+      });
+      response.on('end', () => {
+        resolve({
+          port,
+          title: textFromTitle(body) || undefined,
+          server: typeof response.headers.server === 'string' ? response.headers.server : undefined
+        });
+      });
+    });
+    request.once('timeout', () => {
+      request.destroy();
+      resolve(null);
+    });
+    request.once('error', () => resolve(null));
+  });
+}
+
+function abortError() {
+  return new Error('scan cancelled');
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw abortError();
+}
+
+function probe(ip: string, port: number, timeoutMs: number, signal?: AbortSignal) {
   return new Promise<number | null>((resolve) => {
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
     const socket = net.createConnection({ host: ip, port });
     let done = false;
     const finish = (value: number | null) => {
@@ -58,6 +117,7 @@ function probe(ip: string, port: number, timeoutMs: number) {
       socket.destroy();
       resolve(value);
     };
+    signal?.addEventListener('abort', () => finish(null), { once: true });
     socket.setTimeout(timeoutMs);
     socket.once('connect', () => finish(port));
     socket.once('timeout', () => finish(null));
@@ -74,25 +134,39 @@ export function validateScanInput(cidr: string, ports: number[]): { ips: string[
   return { ips: expandCidr(cidr), ports: uniquePorts };
 }
 
-export async function scanCidr(cidr: string, ports: number[], timeoutMs = 650): Promise<Candidate[]> {
+export async function scanCidr(cidr: string, ports: number[], options: ScanOptions = {}): Promise<Candidate[]> {
+  const timeoutMs = options.timeoutMs ?? 650;
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 48, 128));
   const { ips, ports: uniquePorts } = validateScanInput(cidr, ports);
   const candidates: Candidate[] = [];
+  const limit = pLimit(concurrency);
+  let scannedHosts = 0;
 
-  for (const ip of ips) {
-    const open = (await Promise.all(uniquePorts.map(port => probe(ip, port, timeoutMs)))).filter((port): port is number => port !== null);
+  await Promise.all(ips.map(ip => limit(async () => {
+    throwIfAborted(options.signal);
+    const open = (await Promise.all(uniquePorts.map(port => probe(ip, port, timeoutMs, options.signal)))).filter((port): port is number => port !== null);
+    throwIfAborted(options.signal);
     if (open.length > 0) {
+      const sorted = open.sort((a, b) => a - b);
       // Reverse DNS is best-effort: local resolvers often know LAN names,
       // and a name beats a bare IP in the review queue.
       const hostname = await reverse(ip).then(names => names[0] ?? null).catch(() => null);
+      const httpMetadata = (await Promise.all(sorted.map(port => probeHttpMetadata(ip, port, timeoutMs)))).filter((item): item is { port: number; title?: string; server?: string } => item !== null);
+      const metadataNotes = httpMetadata.flatMap(item => [
+        item.title ? `title:${item.port}=${item.title}` : '',
+        item.server ? `server:${item.port}=${item.server}` : ''
+      ]).filter(Boolean);
       candidates.push({
         ip_address: ip,
         hostname,
-        open_ports: JSON.stringify(open.sort((a, b) => a - b)),
-        guessed_kind: guessKind(open),
-        notes: `Discovered by guarded LAN scan of ${cidr}`
+        open_ports: JSON.stringify(sorted),
+        guessed_kind: guessKind(sorted),
+        notes: [`Discovered by guarded LAN scan of ${cidr}`, ...metadataNotes].join('; ')
       });
     }
-  }
+    scannedHosts += 1;
+    options.onProgress?.({ scannedHosts, totalHosts: ips.length, found: candidates.length });
+  })));
 
-  return candidates;
+  return candidates.sort((a, b) => ipv4ToNumber(a.ip_address) - ipv4ToNumber(b.ip_address));
 }

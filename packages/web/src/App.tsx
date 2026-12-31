@@ -11,6 +11,7 @@ import { CommandPalette, type PaletteCommand } from './components/CommandPalette
 import { ContainersView } from './components/ContainersView.js';
 import { DashboardCommandCenter } from './components/DashboardCommandCenter.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
+import { DashboardRiskRadar } from './components/DashboardRiskRadar.js';
 import { DialogHost } from './components/DialogHost.js';
 import { DiscoveryView } from './components/DiscoveryView.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
@@ -39,7 +40,7 @@ import { usePref } from './lib/prefs.js';
 import { defaultRoute, navigate, useRoute, type AppRoute } from './lib/router.js';
 import { toastError } from './lib/toast.js';
 import { useMetricsPolling } from './lib/useMetricsPolling.js';
-import { buildReviewTicketGroups, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
+import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { hostDeleteImpact, serviceDeleteImpact } from './lib/deleteImpact.js';
 import { restoreOrder as selectRestoreOrder, serviceDownstreamImpact } from './lib/dependencyImpact.js';
@@ -269,6 +270,7 @@ export function App() {
   const ticketGroups = buildReviewTicketGroups(services, checks);
   const filtersActive = filtersAreActive(inventoryFilters);
 
+  const riskItems = buildRiskItems(services, blastRadius, recoveryPoints, candidates);
   const labQualityReport = buildLabQualityReport({ hosts, services, checks, dependencies, recoveryPoints, candidates });
   const opsOverview = buildOpsOverview({ hosts, services, incidents, checks, recoveryPoints, blastRadius, proxmox });
   const commandPlan = buildCommandPlan({ services, incidents, checks, recoveryPoints, backupArtifacts, proxmox });
@@ -337,6 +339,8 @@ export function App() {
     {route.view === 'inventory' && (selectedHost || selectedService) && <InventoryFocusPanel selectedHost={selectedHost} selectedService={selectedService} selectedDependsOn={selectedDependsOn} selectedDependents={selectedDependents} hostImpact={selectedHostImpact} downstreamImpact={selectedDownstreamImpact} restoreOrder={selectedRestoreOrder} history={selectedService ? histories[selectedService.id] : undefined} adminControls={adminControls} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={(service) => service ? editService(service) : go({ view: 'admin' })} onShowService={showService} />}
 
     {route.view === 'review' && <ReviewQueue groups={ticketGroups} unconfiguredCount={unconfiguredServices.length} adminControls={adminControls} onOpenService={showService} onEditService={editService} />}
+
+    {route.view === 'dashboard' && <DashboardRiskRadar items={riskItems} onOpenRisk={(item) => { const service = services.find(candidate => candidate.id === item.serviceId); if (item.target === 'discovery') go({ view: 'discovery' }); else if (item.target === 'recovery' || !item.serviceId) go({ view: 'recovery' }); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }} />}
 
     {route.view === 'dashboard' && <LabDataQualityPanel report={labQualityReport} adminControls={adminControls} onOpenImport={() => go({ view: 'import' })} onOpenDiscovery={() => go({ view: 'discovery' })} onOpenReview={() => go({ view: 'review' })} onOpenRecovery={() => go({ view: 'recovery' })} />}
 

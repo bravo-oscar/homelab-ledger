@@ -1,14 +1,6 @@
-import type { BlastRadius, Check, RecoveryPoint, Service } from '../types.js';
+import type { BlastRadius, Check, DiscoveryCandidate, RecoveryPoint, Service } from '../types.js';
+import type { DashboardRiskItem } from '../components/DashboardRiskRadar.js';
 import { recoveryStatus, serviceTarget } from './ledgerUi.js';
-
-// Retained as a reusable risk selector (its former Risk Radar panel was folded
-// into the dashboard Action Plan).
-export type DashboardRiskItem = {
-  level: string;
-  text: string;
-  serviceId: number;
-  action: string;
-};
 
 export type ReviewTicketGroup = {
   label: string;
@@ -60,13 +52,42 @@ export function buildReviewTicketGroups(services: Service[], checks: Check[]): R
   ];
 }
 
-export function buildRiskItems(services: Service[], blastRadius: BlastRadius[], recoveryPoints: RecoveryPoint[]): DashboardRiskItem[] {
+function parseCandidatePorts(value: string): number[] {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((port): port is number => Number.isInteger(port)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function discoveryRiskItems(candidates: DiscoveryCandidate[]): DashboardRiskItem[] {
+  return candidates
+    .filter(candidate => ['new', 'reviewing'].includes(candidate.status))
+    .flatMap(candidate => {
+      const ports = new Set(parseCandidatePorts(candidate.open_ports));
+      const label = candidate.hostname || candidate.ip_address;
+      const items: Array<DashboardRiskItem | null> = [
+        ports.has(80) || ports.has(8080) ? { level: 'degraded', text: `${label} exposes a likely plain HTTP management UI`, serviceId: 0, action: 'Open discovery', target: 'discovery' } : null,
+        ports.has(445) || ports.has(139) ? { level: 'degraded', text: `${label} exposes SMB`, serviceId: 0, action: 'Open discovery', target: 'discovery' } : null,
+        ports.has(22) ? { level: 'unknown', text: `${label} exposes SSH`, serviceId: 0, action: 'Open discovery', target: 'discovery' } : null,
+        !candidate.notes.includes('matches existing host') && [80, 443, 8006, 8123, 11434].some(port => ports.has(port))
+          ? { level: 'unknown', text: `${label} looks like an unmapped service`, serviceId: 0, action: 'Open discovery', target: 'discovery' }
+          : null
+      ];
+      return items;
+    })
+    .filter((item): item is DashboardRiskItem => Boolean(item));
+}
+
+export function buildRiskItems(services: Service[], blastRadius: BlastRadius[], recoveryPoints: RecoveryPoint[], candidates: DiscoveryCandidate[] = []): DashboardRiskItem[] {
   const stale = staleRecoveryPoints(recoveryPoints);
   return [
     ...services.filter(service => service.status === 'down').map(service => ({ level: 'down', text: `${service.name} is down`, serviceId: service.id, action: 'Open service' })),
     ...blastRadius.filter(item => ['down', 'degraded'].includes(item.service_status)).map(item => ({ level: item.service_status, text: `${item.service_name} impacts ${item.affected_count} dependent service${item.affected_count === 1 ? '' : 's'}`, serviceId: item.service_id, action: 'View blast radius' })),
     ...services.filter(service => service.status === 'degraded').map(service => ({ level: 'degraded', text: `${service.name} is degraded`, serviceId: service.id, action: 'Open service' })),
-    ...stale.map(point => ({ level: recoveryStatus(point) === 'failed' ? 'down' : 'degraded', text: `${point.service_name ?? 'Manual recovery'}: ${point.label} needs verification`, serviceId: 0, action: 'Open recovery' })),
+    ...stale.map(point => ({ level: recoveryStatus(point) === 'failed' ? 'down' : 'degraded', text: `${point.service_name ?? 'Manual recovery'}: ${point.label} needs verification`, serviceId: 0, action: 'Open recovery', target: 'recovery' })),
+    ...discoveryRiskItems(candidates),
     ...services.filter(service => service.url?.startsWith('http://')).map(service => ({ level: 'down', text: `${service.name} uses insecure HTTP`, serviceId: service.id, action: 'Review service' })),
     ...services.filter(service => service.last_check_message?.includes('TLS_INVALID')).map(service => ({ level: 'degraded', text: `${service.name} has a certificate issue`, serviceId: service.id, action: 'Review cert' })),
     ...services.filter(service => !service.backup_policy?.trim()).map(service => ({ level: 'degraded', text: `${service.name} is missing backup notes`, serviceId: service.id, action: 'Add backup notes' })),

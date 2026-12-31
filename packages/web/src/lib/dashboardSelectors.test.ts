@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildReviewTicketGroups, buildRiskItems, serviceReviewIssues, staleRecoveryPoints, unconfiguredServices } from './dashboardSelectors.js';
-import type { Check, RecoveryPoint, Service } from '../types.js';
+import type { Check, DiscoveryCandidate, RecoveryPoint, Service } from '../types.js';
 
 const service = (overrides: Partial<Service> = {}): Service => ({
   id: 1,
@@ -43,6 +43,19 @@ const recoveryPoint = (overrides: Partial<RecoveryPoint> = {}): RecoveryPoint =>
   ...overrides
 });
 
+const candidate = (overrides: Partial<DiscoveryCandidate> = {}): DiscoveryCandidate => ({
+  id: 1,
+  ip_address: '192.168.1.10',
+  hostname: '',
+  open_ports: '[22,80,445]',
+  guessed_kind: 'network-device',
+  status: 'new',
+  notes: 'no existing host match',
+  first_seen_at: '2026-09-01',
+  last_seen_at: '2026-09-01',
+  ...overrides
+});
+
 describe('dashboardSelectors', () => {
   it('finds service review issues from missing relationships and docs', () => {
     const issues = serviceReviewIssues(service({ host_id: undefined, backup_policy: '', rollback_plan: '', runbook: '' }), new Map());
@@ -76,5 +89,13 @@ describe('dashboardSelectors', () => {
     expect(risks.some(risk => risk.text === 'Ledger API is down')).toBe(true);
     expect(risks.some(risk => risk.text.includes('impacts 2 dependent services'))).toBe(true);
     expect(risks.some(risk => risk.text.includes('needs verification'))).toBe(true);
+  });
+
+  it('raises discovery candidate risk items for exposed management surfaces', () => {
+    const risks = buildRiskItems([], [], [], [candidate()]);
+    expect(risks.some(risk => risk.text.includes('plain HTTP management UI'))).toBe(true);
+    expect(risks.some(risk => risk.text.includes('exposes SMB'))).toBe(true);
+    expect(risks.some(risk => risk.text.includes('exposes SSH'))).toBe(true);
+    expect(risks.every(risk => risk.target === 'discovery')).toBe(true);
   });
 });

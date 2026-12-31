@@ -16,6 +16,7 @@ checks, incidents as a system of record. Plan: `docs/phase-8-plan.md`
 - [ ] Audit field-level before/after diffs
 - [ ] Phase 10 per plan: cert inventory view, Caddy apply connector (validate+rollback), family status page, single-token auth option
 - [ ] Real-world verifications on the lab box: one restore drill from a snapshot; one real notification (DRY_RUN=false); real-Docker + SSH-check smoke
+- [ ] Docker visibility follow-up: research Unraid/UGREEN Docker exposure modes, confirm whether Docker is bridged/private socket only, and prefer a socket proxy or SSH tunnel over raw `2375` before enabling container inventory
 
 ## QA
 - 177 tests pass (94 api / 83 web; 15 new), typecheck + builds clean.
@@ -31,3 +32,24 @@ checks, incidents as a system of record. Plan: `docs/phase-8-plan.md`
 - Branch: main (Phase 9b uncommitted)
 - Last update: 2026-07-13
 - Blockers: None.
+
+## Private HomeOps Inventory Sprint - 2026-09-01
+
+Goal: turn Claw's new multi-VLAN visibility into a safe Homelab Ledger operating loop.
+
+## Progress
+- [x] Step 1: Confirm Claw can see management, IoT/DMZ, and user LAN interfaces
+- [x] Step 2: Run read-only TCP census across directly connected local VLANs
+- [x] Step 3: Push discovered endpoints into Ledger's discovery review queue, not live host inventory
+- [x] Step 4: Write private census report under ignored `data/`
+- [x] Step 5: Clean live Ledger data quality issues: archive demo rows, merge duplicate Proxmox records, normalize criticality casing
+- [x] Step 6: Add multi-homed host/interface modeling so one device can own several VLAN IPs
+- [x] Step 7: Improve discovery scanner with bounded concurrency, progress/status, stale-lock recovery, HTTP title/server capture, and known-host matching
+- [ ] Step 8: Review/import core infra candidates first, then service platforms, then IoT devices -> Status: Core infra pass imported live; service-platform pass imported/normalized Ledger + TimeSplit, filled Jellyfin/Omada recovery metadata, imported obvious IoT/peripheral candidates, imported obvious running Unraid container services from Docker visibility, and imported identifiable Cisco CIMC/TP-Link management endpoints; mystery IPs, stopped/created containers, NVIDIA/Widevine 8443 endpoints, and ambiguous management UIs remain staged
+- [x] Step 9: Add first useful checks/risk rules for plain HTTP management UIs, SMB exposure, SSH exposure, stale backups, and missing runbooks -> Status: Deployed live in commit `eabafd8`
+- [ ] Step 10: Docker visibility research/action item -> Status: Unraid visibility working through a restricted `tecnativa/docker-socket-proxy`; read endpoints work and mutating requests are blocked. Unraid `DOCKER-USER` firewall now returns Ledger-only traffic to Docker's normal rules and drops other Docker proxy clients; Ledger sync sees Unraid containers linked to the Unraid host. UGREEN still has no Docker listener; repeat the safe proxy/SSH-tunnel pattern there later if wanted.
+- [ ] Follow-up: CSV service upsert can leave stale derived checks until manually deleted; service `PUT` prunes old derived checks correctly. Align CSV import behavior with service update pruning.
+
+## Private Data Handling
+- Real census details stay in ignored `data/` or the private Ledger database.
+- Tracked docs/tasks should describe workflow and engineering work only, not private IP maps.

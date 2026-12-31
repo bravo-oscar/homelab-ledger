@@ -10,6 +10,7 @@ type ImportInput = { csv?: string };
 // the restore transaction and integrity is verified before COMMIT.
 const IMPORT_TABLES: Array<{ key: string; table: string }> = [
   { key: 'hosts', table: 'hosts' },
+  { key: 'hostInterfaces', table: 'host_interfaces' },
   { key: 'services', table: 'services' },
   { key: 'discoveryCandidates', table: 'discovery_candidates' },
   { key: 'checks', table: 'checks' },
@@ -121,6 +122,7 @@ export async function registerImportExportRoutes(app: FastifyInstance) {
       schemaVersion: 1,
       exportedAt,
       hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
+      hostInterfaces: db.prepare('SELECT * FROM host_interfaces ORDER BY host_id, vlan, role, ip_address').all(),
       services: db.prepare('SELECT * FROM services ORDER BY id').all(),
       discoveryCandidates: db.prepare('SELECT * FROM discovery_candidates ORDER BY id').all(),
       // Heartbeat targets are bearer tokens for the unauthenticated ping

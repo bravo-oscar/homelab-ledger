@@ -369,6 +369,15 @@ export async function fetchScanStatus(): Promise<ScanStatus | null> {
   }
 }
 
+export async function cancelDiscoveryScan(): Promise<ScanStatus | null> {
+  try {
+    return await jsonFetch<ScanStatus>('/api/discovery/scan/cancel', { method: 'POST' });
+  } catch (error) {
+    toastError(error, 'Failed to cancel discovery scan');
+    return null;
+  }
+}
+
 export async function saveCandidate(form: CandidateForm): Promise<boolean> {
   try {
     await jsonFetch('/api/discovery/candidates', { method: 'POST', body: JSON.stringify(form) });
