@@ -1,7 +1,16 @@
+import type { Host as HostRecord, ServiceInput, CheckInput, RecoveryPointInput } from '@homelab-ledger/shared';
+
 export type ActiveView = 'dashboard' | 'inventory' | 'infrastructure' | 'containers' | 'metrics' | 'monitoring' | 'discovery' | 'relationships' | 'recovery' | 'review' | 'proxy' | 'import' | 'incidents' | 'admin' | 'audit';
 export type Summary = { hosts: { count: number }; services: { count: number }; openIncidents: { count: number }; critical: { count: number }; statuses: Array<{ status: string; count: number }> };
-export type Host = { id: number; name: string; hostname?: string; ip_address?: string; kind: string; environment: string; criticality: string; tags?: string; purchase_date?: string | null; warranty_expires_at?: string | null; proxmox_vmid?: number | null; backup_tier?: string; notes: string; parent_host_id?: number; parent_host_name?: string };
-export type Service = { id: number; host_id?: number; name: string; kind: string; url?: string; port?: number; criticality: string; status: string; host_name?: string; host_ip?: string; backup_policy: string; backup_method: string; snapshot_policy: string; rollback_plan: string; runbook: string; desired_hostname: string; exposure: string; proxy_mode: string; tls_mode: string; target_scheme: string; target_host: string; target_port?: number; tags?: string; notes: string; last_check_message?: string; last_checked_at?: string };
+// Entity response shapes are derived from the shared Zod schemas (the single
+// source of truth also used for API input validation) plus the server-computed
+// and joined fields the API adds. A schema change now surfaces here as a type
+// error instead of silently drifting.
+// tags/backup_tier always arrive from the API (server defaults) but are kept
+// optional here to match how the web has always treated them; every other
+// field — notably the enums — is authoritative from the shared schema.
+export type Host = Omit<HostRecord, 'id' | 'tags' | 'backup_tier'> & { id: number; tags?: string; backup_tier?: HostRecord['backup_tier']; parent_host_name?: string };
+export type Service = Omit<ServiceInput, 'tags'> & { id: number; status: string; tags?: string; host_name?: string; host_ip?: string; last_check_message?: string; last_checked_at?: string };
 export type Incident = { id: number; service_id?: number; service_name?: string; title: string; severity: string; status: string; opened_at: string; resolved_at?: string; notes: string; root_incident_id?: number | null; root_service_name?: string | null; acknowledged_at?: string | null };
 export type NotificationTestResult = { delivered: boolean; reason: string };
 export type MaintenanceWindow = { id: number; service_id?: number | null; service_name?: string | null; label: string; starts_at: string; ends_at: string; active: number };
@@ -9,11 +18,11 @@ export type DockerContainerRow = { id: number; host_label: string; host_id?: num
 export type DockerContainersResponse = { configured: boolean; hosts: string[]; containers: DockerContainerRow[] };
 export type AuditEntry = { id: number; occurred_at: string; actor: string; source: string; action: string; entity_type: string; entity_id?: string | null; request_id?: string | null; notes?: string | null };
 export type CheckResult = { id: number; status: string; message: string; latency_ms?: number; checked_at: string; target: string };
-export type Check = { id: number; service_id: number; service_name: string; service_status: string; kind: string; target: string; interval_seconds: number; enabled: number; last_status?: string; last_message?: string; last_checked_at?: string; last_ping_at?: string | null; uptime_percent?: number | null; latency_series?: string | null };
+export type Check = Omit<CheckInput, 'enabled'> & { id: number; service_name: string; service_status: string; enabled: number; last_status?: string; last_message?: string; last_checked_at?: string; last_ping_at?: string | null; uptime_percent?: number | null; latency_series?: string | null };
 export type DiscoveryCandidate = { id: number; ip_address: string; hostname?: string; open_ports: string; guessed_kind: string; status: string; notes: string; first_seen_at: string; last_seen_at: string };
 export type Dependency = { id: number; service_id: number; depends_on_service_id: number; service_name: string; depends_on_service_name: string; notes: string };
 export type DependencyStarterPackResult = { apply: boolean; created: number; message: string; candidates: Array<{ service_id: number; depends_on_service_id: number; service_name?: string; depends_on_service_name?: string; notes: string }> };
-export type RecoveryPoint = { id: number; service_id?: number; service_name?: string; label: string; kind: string; status: string; artifact_ref: string; notes: string; verified_at: string; review_after_days: number; age_days?: number; review_due_at?: string; freshness_status?: string; created_at: string };
+export type RecoveryPoint = RecoveryPointInput & { id: number; service_name?: string; age_days?: number; review_due_at?: string; freshness_status?: string; created_at: string };
 export type BackupArtifact = { id: number; source_id: number; source_name?: string; service_id?: number | null; service_name?: string | null; external_id: string; workload_ref: string; kind: string; status: string; backup_started_at?: string | null; backup_finished_at?: string | null; size_bytes?: number | null; verified_at?: string | null; notes: string; age_days?: number; created_at: string; updated_at: string };
 export type BlastRadius = { service_id: number; service_name: string; service_status: string; affected_count: number; affected_services?: string };
 export type DiscoveryScanResult = { scanned: string; found: number; candidates: DiscoveryCandidate[] };

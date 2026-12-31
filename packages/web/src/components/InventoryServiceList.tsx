@@ -10,6 +10,7 @@ type InventoryServiceListProps = {
   histories: Record<number, CheckResult[]>;
   adminControls: boolean;
   busy: string | null;
+  loading?: boolean;
   filtersActive: boolean;
   onShowService: (serviceId: number) => void;
   onLoadHistory: (serviceId: number) => void;
@@ -24,7 +25,13 @@ function splitTags(tags: string | undefined) {
   return (tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
 }
 
-export function InventoryServiceList({ services, allServices, selectedServiceId, histories, adminControls, busy, filtersActive, onShowService, onLoadHistory, onEditService, onDeleteService, onClearFilters, onAddService, onSearchTag }: InventoryServiceListProps) {
+export function InventoryServiceList({ services, allServices, selectedServiceId, histories, adminControls, busy, loading, filtersActive, onShowService, onLoadHistory, onEditService, onDeleteService, onClearFilters, onAddService, onSearchTag }: InventoryServiceListProps) {
+  if (loading && services.length === 0) {
+    return <section className="panel">
+      <div className="panelHeader"><h2>Services</h2><span className="muted">loading…</span></div>
+      <div className="skeletonList" aria-hidden="true">{[0, 1, 2, 3].map(index => <div className="skeletonRow" key={index} />)}</div>
+    </section>;
+  }
   return <section className="panel">
     <div className="panelHeader"><h2>Services</h2><span>{services.length}/{allServices.length} shown</span></div>
     <div className="serviceGrid">{services.map(service => {

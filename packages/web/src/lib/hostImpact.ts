@@ -39,9 +39,9 @@ export function buildHostImpact(host: Host | null, hosts: Host[], services: Serv
   }
 
   const hostNameById = new Map(hosts.map(item => [item.id, item.name]));
-  const toImpacted = (service: Service): ImpactedService => ({ id: service.id, name: service.name, status: service.status, host_id: service.host_id, host_name: service.host_id ? hostNameById.get(service.host_id) ?? service.host_name : service.host_name });
+  const toImpacted = (service: Service): ImpactedService => ({ id: service.id, name: service.name, status: service.status, host_id: service.host_id ?? undefined, host_name: service.host_id ? hostNameById.get(service.host_id) ?? service.host_name : service.host_name });
 
-  const hostedServices = services.filter(service => service.host_id !== undefined && downHostIds.has(service.host_id)).map(toImpacted);
+  const hostedServices = services.filter(service => service.host_id != null && downHostIds.has(service.host_id)).map(toImpacted);
   const hostedServiceIds = new Set(hostedServices.map(service => service.id));
 
   // Walk the dependency edges outward: anything that depends on a hosted

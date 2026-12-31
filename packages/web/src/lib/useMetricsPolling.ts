@@ -17,6 +17,7 @@ export function useMetricsPolling(options: { active: boolean; timeframe: string;
   const { active, timeframe, autoRefresh } = options;
   const [state, setState] = useState<MetricsState>({ metrics: null, pfsense: null, updatedAt: null, loading: false });
   const errorToastShown = useRef(false);
+  const manualController = useRef<AbortController | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setState(current => ({ ...current, loading: true }));
@@ -49,7 +50,16 @@ export function useMetricsPolling(options: { active: boolean; timeframe: string;
     };
   }, [active, autoRefresh, load]);
 
-  const refresh = useCallback(() => { void load(); }, [load]);
+  // Manual "refresh now" gets its own abortable controller so that leaving the
+  // view (or switching timeframe) can cancel it — otherwise a late manual
+  // response could overwrite fresh state or set state after unmount.
+  useEffect(() => () => manualController.current?.abort(), []);
+  const refresh = useCallback(() => {
+    manualController.current?.abort();
+    const controller = new AbortController();
+    manualController.current = controller;
+    void load(controller.signal);
+  }, [load]);
 
   return { ...state, refresh };
 }

@@ -1,4 +1,8 @@
 import { apiUrl } from '../lib/api.js';
+import { Icon } from './Icon.js';
+
+const THEME_ICON = { dark: 'moon', light: 'sun', system: 'auto' } as const;
+const THEME_NEXT = { dark: 'light', light: 'system', system: 'dark' } as const;
 
 type AppHeaderProps = {
   adminControls: boolean;
@@ -25,11 +29,12 @@ export function AppHeader({ adminControls, running, syncBusy, dataUpdatedAt, ver
     </div>
     <div className="actions">
       {(dataUpdatedAt || version) && <span className="dataStamp">{version ? `v${version}` : ''}{version && dataUpdatedAt ? ' · ' : ''}{dataUpdatedAt ? `Data as of ${new Date(dataUpdatedAt).toLocaleTimeString()}` : ''}</span>}
-      <button className="secondary" onClick={onCycleTheme} title="Cycle color theme (dark → light → system)">Theme: {themeLabel}</button>
+      <button className="ghost paletteTrigger" onClick={() => window.dispatchEvent(new Event('palette:open'))} title="Search and jump (⌘K / Ctrl-K)" aria-label="Open command palette"><Icon name="search" size={15} /><span className="paletteTriggerText">Search</span><kbd>⌘K</kbd></button>
+      <button className="ghost iconButton" onClick={onCycleTheme} title={`Theme: ${themeLabel} — switch to ${THEME_NEXT[themeLabel as keyof typeof THEME_NEXT] ?? 'light'}`} aria-label={`Color theme: ${themeLabel}. Click to switch.`}><Icon name={THEME_ICON[themeLabel as keyof typeof THEME_ICON] ?? 'moon'} size={17} /></button>
       <button className={adminControls ? 'activeTab' : 'secondary'} onClick={onToggleAdminControls}>{adminControls ? 'Admin controls on' : 'Operator mode'}</button>
-      <button onClick={onRunChecks} disabled={running}>{running ? 'Checking...' : 'Run checks'}</button>
-      {adminControls && <button className="secondary" onClick={onSyncChecks} disabled={syncBusy}>{syncBusy ? 'Syncing...' : 'Sync checks'}</button>}
-      <a className="buttonLink" href={apiUrl('/api/export')}>Export JSON</a>
+      <button onClick={onRunChecks} disabled={running}><Icon name="refresh" size={15} />{running ? 'Checking…' : 'Run checks'}</button>
+      {adminControls && <button className="secondary" onClick={onSyncChecks} disabled={syncBusy}>{syncBusy ? 'Syncing…' : 'Sync checks'}</button>}
+      <a className="buttonLink secondary" href={apiUrl('/api/export')}><Icon name="export" size={15} />Export</a>
     </div>
   </header>;
 }

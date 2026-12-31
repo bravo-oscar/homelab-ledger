@@ -56,9 +56,10 @@ const entries = new Map<ResourceKey, Entry>();
 export type StoreOverview = {
   lastUpdatedAt: number | null;
   failing: Array<{ key: ResourceKey; error: string }>;
+  pending: number;
 };
 
-let overview: StoreOverview = { lastUpdatedAt: null, failing: [] };
+let overview: StoreOverview = { lastUpdatedAt: null, failing: [], pending: 0 };
 const overviewListeners = new Set<() => void>();
 
 function entry(key: ResourceKey): Entry {
@@ -77,12 +78,14 @@ function entry(key: ResourceKey): Entry {
 
 function recomputeOverview() {
   let lastUpdatedAt: number | null = null;
+  let pending = 0;
   const failing: StoreOverview['failing'] = [];
   for (const [key, item] of entries) {
     if (item.snapshot.fetchedAt && (!lastUpdatedAt || item.snapshot.fetchedAt > lastUpdatedAt)) lastUpdatedAt = item.snapshot.fetchedAt;
     if (item.snapshot.error) failing.push({ key, error: item.snapshot.error });
+    if (item.snapshot.loading) pending += 1;
   }
-  overview = { lastUpdatedAt, failing };
+  overview = { lastUpdatedAt, failing, pending };
   for (const listener of overviewListeners) listener();
 }
 
@@ -167,5 +170,5 @@ export function useStoreOverview(): StoreOverview {
 
 export function resetStoreForTests() {
   entries.clear();
-  overview = { lastUpdatedAt: null, failing: [] };
+  overview = { lastUpdatedAt: null, failing: [], pending: 0 };
 }

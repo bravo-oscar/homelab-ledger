@@ -16,7 +16,7 @@ const service = (overrides: Partial<Service> = {}): Service => ({
   desired_hostname: 'app.test',
   exposure: 'lan',
   proxy_mode: 'caddy',
-  tls_mode: 'caddy',
+  tls_mode: 'caddy_public_cert',
   target_scheme: 'http',
   target_host: '10.0.0.5',
   notes: '',

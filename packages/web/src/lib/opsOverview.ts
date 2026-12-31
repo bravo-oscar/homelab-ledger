@@ -41,7 +41,6 @@ function serviceMatches(service: Service, terms: string[]) {
 export function buildOpsOverview(input: { hosts: Host[]; services: Service[]; incidents: Incident[]; checks: Check[]; recoveryPoints: RecoveryPoint[]; blastRadius: BlastRadius[]; proxmox: ProxmoxDashboard | null }): OpsOverview {
   const { hosts, services, incidents, checks, recoveryPoints, blastRadius, proxmox } = input;
   const openIncidents = incidents.filter(incident => incident.status === 'open');
-  const downServices = services.filter(service => service.status === 'down');
   const degradedServices = services.filter(service => service.status === 'degraded');
   const unknownServices = services.filter(service => service.status === 'unknown');
   const criticalServices = services.filter(service => ['critical', 'high'].includes(service.criticality));

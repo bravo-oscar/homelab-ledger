@@ -8,7 +8,7 @@ export function DialogHost() {
 
   useEffect(() => {
     if (request) setValue(request.defaultValue);
-  }, [request?.id]);
+  }, [request]);
 
   useEffect(() => {
     const node = dialogRef.current;
@@ -24,7 +24,7 @@ export function DialogHost() {
       if (node.open && typeof node.close === 'function') node.close();
       else node.removeAttribute('open');
     };
-  }, [request?.id]);
+  }, [request]);
 
   if (!request) return null;
 

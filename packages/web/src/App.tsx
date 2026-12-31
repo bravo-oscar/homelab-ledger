@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_PROXY_BASE_DOMAIN } from '@homelab-ledger/shared';
 import type { AuditEntry, BackupArtifact, BlastRadius, Check, CheckResult, Dependency, DiscoveryCandidate, DockerContainersResponse, Host, Incident, MaintenanceWindow, NotificationPreview, ProxmoxDashboard, RecoveryPoint, Service, Summary, SystemInfo } from './types.js';
 import { AdminHiddenNotice } from './components/AdminHiddenNotice.js';
@@ -7,15 +7,15 @@ import { AdminQuickActions } from './components/AdminQuickActions.js';
 import { AppHeader } from './components/AppHeader.js';
 import { AuditLogView } from './components/AuditLogView.js';
 import { BulkImportView } from './components/BulkImportView.js';
+import { CommandPalette, type PaletteCommand } from './components/CommandPalette.js';
 import { ContainersView } from './components/ContainersView.js';
 import { DashboardCommandCenter } from './components/DashboardCommandCenter.js';
 import { DashboardMetrics } from './components/DashboardMetrics.js';
-import { DashboardNextActions, type DashboardNextAction } from './components/DashboardNextActions.js';
-import { DashboardOperatorBrief } from './components/DashboardOperatorBrief.js';
-import { DashboardRiskRadar } from './components/DashboardRiskRadar.js';
 import { DialogHost } from './components/DialogHost.js';
 import { DiscoveryView } from './components/DiscoveryView.js';
+import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { FeedStatus } from './components/FeedStatus.js';
+import { TopProgressBar } from './components/TopProgressBar.js';
 import { IncidentsView } from './components/IncidentsView.js';
 import { InfrastructureDashboard } from './components/InfrastructureDashboard.js';
 import { InventoryFocusPanel } from './components/InventoryFocusPanel.js';
@@ -35,18 +35,17 @@ import { ToastHost } from './components/ToastHost.js';
 import { jsonFetch } from './lib/api.js';
 import { CORE_KEYS, invalidate, useResource, useStoreOverview } from './lib/apiStore.js';
 import { confirmDialog } from './lib/dialogs.js';
-import { readPref, usePref } from './lib/prefs.js';
+import { usePref } from './lib/prefs.js';
 import { defaultRoute, navigate, useRoute, type AppRoute } from './lib/router.js';
 import { toastError } from './lib/toast.js';
 import { useMetricsPolling } from './lib/useMetricsPolling.js';
-import { buildReviewTicketGroups, buildRiskItems, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
+import { buildReviewTicketGroups, staleRecoveryPoints as selectStaleRecoveryPoints, unconfiguredServices as selectUnconfiguredServices } from './lib/dashboardSelectors.js';
 import { filterHosts, filterServices, filtersAreActive, selectedDependents as selectSelectedDependents, selectedDependsOn as selectSelectedDependsOn, selectedHost as selectSelectedHost, selectedService as selectSelectedService } from './lib/inventorySelectors.js';
 import { hostDeleteImpact, serviceDeleteImpact } from './lib/deleteImpact.js';
 import { restoreOrder as selectRestoreOrder, serviceDownstreamImpact } from './lib/dependencyImpact.js';
 import { buildHostImpact } from './lib/hostImpact.js';
 import { buildLabQualityReport } from './lib/labQuality.js';
 import { buildOpsOverview } from './lib/opsOverview.js';
-import { buildProxyPlanItems } from './lib/routePlanning.js';
 import { buildCommandPlan, type CommandPlanItem } from './lib/commandPlan.js';
 import * as actions from './state/actions.js';
 
@@ -55,6 +54,7 @@ const PROXY_BASE_DOMAIN = import.meta.env.VITE_PROXY_BASE_DOMAIN ?? DEFAULT_PROX
 export function App() {
   const route = useRoute();
   const [navCollapsed, setNavCollapsed] = usePref('navCollapsed', false);
+  const [navDrawerOpen, setNavDrawerOpen] = useState(false);
   const [adminControls, setAdminControls] = usePref('adminControls', false);
   const [metricsTimeframe, setMetricsTimeframe] = usePref('metricsTimeframe', 'hour');
   const [metricsAutoRefresh, setMetricsAutoRefresh] = usePref('metricsAutoRefresh', true);
@@ -64,8 +64,12 @@ export function App() {
   const [histories, setHistories] = useState<Record<number, CheckResult[]>>({});
 
   const summary = useResource<Summary>('summary').data ?? null;
-  const hosts = useResource<Host[]>('hosts').data ?? [];
-  const services = useResource<Service[]>('services').data ?? [];
+  const hostsResource = useResource<Host[]>('hosts');
+  const hosts = hostsResource.data ?? [];
+  const servicesResource = useResource<Service[]>('services');
+  const services = servicesResource.data ?? [];
+  const hostsLoading = hostsResource.loading && hostsResource.fetchedAt === null;
+  const servicesLoading = servicesResource.loading && servicesResource.fetchedAt === null;
   const incidents = useResource<Incident[]>('incidents').data ?? [];
   const checks = useResource<Check[]>('checks').data ?? [];
   const candidates = useResource<DiscoveryCandidate[]>('candidates').data ?? [];
@@ -263,11 +267,8 @@ export function App() {
   const staleRecoveryPoints = selectStaleRecoveryPoints(recoveryPoints);
   const unconfiguredServices = selectUnconfiguredServices(services, checks);
   const ticketGroups = buildReviewTicketGroups(services, checks);
-  // Dashboard-level count only; the Proxy/DNS view owns the full planner.
-  const proxyPlanItems = buildProxyPlanItems(services, readPref('proxyDomain', PROXY_BASE_DOMAIN), true);
   const filtersActive = filtersAreActive(inventoryFilters);
 
-  const riskItems = buildRiskItems(services, blastRadius, recoveryPoints);
   const labQualityReport = buildLabQualityReport({ hosts, services, checks, dependencies, recoveryPoints, candidates });
   const opsOverview = buildOpsOverview({ hosts, services, incidents, checks, recoveryPoints, blastRadius, proxmox });
   const commandPlan = buildCommandPlan({ services, incidents, checks, recoveryPoints, backupArtifacts, proxmox });
@@ -282,26 +283,52 @@ export function App() {
     else if (item.target === 'monitoring') go({ view: 'monitoring' });
   }
 
-  const openIncidentCount = incidents.filter(incident => incident.status === 'open').length;
-  const downServiceCount = services.filter(service => service.status === 'down').length;
-  const nextActions = [
-    openIncidentCount > 0 ? { level: 'down', title: 'Review open incidents', detail: `${openIncidentCount} ticket${openIncidentCount === 1 ? '' : 's'} need a look before cleanup work.`, action: 'Open incidents', onClick: () => openIncidents('open') } : null,
-    downServiceCount > 0 ? { level: 'down', title: 'Fix down services', detail: `${downServiceCount} service${downServiceCount === 1 ? '' : 's'} currently report down. Start here if anything feels broken.`, action: 'Show down', onClick: () => showServices('down') } : null,
-    proxyPlanItems.length > 0 ? { level: services.some(service => service.url?.startsWith('http://')) ? 'degraded' : 'unknown', title: 'Tighten Proxy / DNS', detail: `${proxyPlanItems.length} route${proxyPlanItems.length === 1 ? '' : 's'} need review, DNS, or cleaner HTTPS.`, action: 'Open plan', onClick: () => go({ view: 'proxy' }) } : null,
-    staleRecoveryPoints.length > 0 ? { level: 'degraded', title: 'Verify recovery points', detail: `${staleRecoveryPoints.length} backup/snapshot artifact${staleRecoveryPoints.length === 1 ? '' : 's'} stale or failed.`, action: 'Open recovery', onClick: () => go({ view: 'recovery' }) } : null,
-    unconfiguredServices.length > 0 ? { level: 'unknown', title: 'Finish service records', detail: `${unconfiguredServices.length} service${unconfiguredServices.length === 1 ? '' : 's'} missing basics like checks, backup notes, rollback, or runbook.`, action: 'Open review queue', onClick: () => go({ view: 'review' }) } : null
-  ].filter((item): item is DashboardNextAction => Boolean(item)).slice(0, 4);
+  const paletteCommands = useMemo<PaletteCommand[]>(() => {
+    const views: PaletteCommand[] = [
+      { id: 'go-dashboard', group: 'Go to', icon: 'dashboard', label: 'Dashboard', perform: () => go({ view: 'dashboard' }) },
+      { id: 'go-inventory', group: 'Go to', icon: 'inventory', label: 'Devices & Services', keywords: 'hosts inventory', perform: () => showHost(null) },
+      { id: 'go-infrastructure', group: 'Go to', icon: 'infrastructure', label: 'Infrastructure', keywords: 'proxmox pbs', perform: () => go({ view: 'infrastructure' }) },
+      { id: 'go-containers', group: 'Go to', icon: 'containers', label: 'Containers', keywords: 'docker', perform: () => go({ view: 'containers' }) },
+      { id: 'go-metrics', group: 'Go to', icon: 'metrics', label: 'Metrics', perform: () => go({ view: 'metrics' }) },
+      { id: 'go-monitoring', group: 'Go to', icon: 'monitoring', label: 'Monitoring', keywords: 'checks', perform: () => go({ view: 'monitoring' }) },
+      { id: 'go-incidents', group: 'Go to', icon: 'incidents', label: 'Incidents', perform: () => openIncidents('open') },
+      { id: 'go-review', group: 'Go to', icon: 'review', label: 'Review Queue', perform: () => go({ view: 'review' }) },
+      { id: 'go-proxy', group: 'Go to', icon: 'proxy', label: 'Proxy / DNS', keywords: 'caddy routes tls', perform: () => go({ view: 'proxy' }) },
+      { id: 'go-relationships', group: 'Go to', icon: 'relationships', label: 'Relationships', keywords: 'dependencies graph', perform: () => go({ view: 'relationships' }) },
+      { id: 'go-recovery', group: 'Go to', icon: 'recovery', label: 'Recovery', keywords: 'backups restore', perform: () => go({ view: 'recovery' }) },
+      ...(adminControls ? [
+        { id: 'go-admin', group: 'Go to', icon: 'add' as const, label: 'Add / Edit inventory', perform: () => go({ view: 'admin' }) },
+        { id: 'go-import', group: 'Go to', icon: 'import' as const, label: 'Bulk Import', keywords: 'csv', perform: () => go({ view: 'import' }) },
+        { id: 'go-discovery', group: 'Go to', icon: 'discovery' as const, label: 'Discovery', keywords: 'scan network', perform: () => go({ view: 'discovery' }) },
+        { id: 'go-audit', group: 'Go to', icon: 'audit' as const, label: 'Audit Log', perform: () => go({ view: 'audit' }) }
+      ] : [])
+    ];
+    const deviceCommands: PaletteCommand[] = hosts.map(host => ({ id: `host-${host.id}`, group: 'Device', icon: 'inventory', label: host.name, hint: host.ip_address || host.hostname || host.kind, keywords: `${host.hostname ?? ''} ${host.ip_address ?? ''} ${host.kind}`, perform: () => showHost(host.id) }));
+    const serviceCommands: PaletteCommand[] = services.map(service => ({ id: `service-${service.id}`, group: 'Service', icon: 'metrics', label: service.name, hint: service.host_name ? `on ${service.host_name}` : service.status, keywords: `${service.url ?? ''} ${service.criticality} ${service.status}`, perform: () => showService(service.id) }));
+    const actions: PaletteCommand[] = [
+      { id: 'act-run-checks', group: 'Action', icon: 'refresh', label: 'Run checks now', keywords: 'probe health', perform: () => void handleRunChecks() },
+      { id: 'act-theme', group: 'Action', icon: 'auto', label: 'Cycle color theme', keywords: 'dark light system', perform: () => cycleTheme() },
+      { id: 'act-admin', group: 'Action', icon: 'add', label: adminControls ? 'Switch to operator mode' : 'Enable admin controls', keywords: 'edit', perform: () => setAdminControls(!adminControls) }
+    ];
+    return [...views, ...actions, ...deviceCommands, ...serviceCommands];
+  }, [hosts, services, adminControls]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <main className={navCollapsed ? 'app navIsCollapsed' : 'app'}>
-    <SideNav activeView={route.view} adminControls={adminControls} navCollapsed={navCollapsed} onToggleCollapsed={() => setNavCollapsed(!navCollapsed)} onNavigate={(view) => view === 'inventory' ? showHost(null) : go({ view })} />
+    <SideNav activeView={route.view} adminControls={adminControls} navCollapsed={navCollapsed} mobileOpen={navDrawerOpen} onToggleCollapsed={() => setNavCollapsed(!navCollapsed)} onToggleMobile={() => setNavDrawerOpen(open => !open)} onCloseMobile={() => setNavDrawerOpen(false)} onNavigate={(view) => view === 'inventory' ? showHost(null) : go({ view })} />
     <AppHeader adminControls={adminControls} running={running} syncBusy={busy === 'sync-checks'} dataUpdatedAt={overview.lastUpdatedAt} version={systemInfo?.version ?? null} compact={route.view !== 'dashboard'} themeLabel={themePref} onCycleTheme={cycleTheme} onToggleAdminControls={() => setAdminControls(!adminControls)} onRunChecks={() => void handleRunChecks()} onSyncChecks={() => void handleSyncChecks()} />
     <FeedStatus />
+    <TopProgressBar />
 
+    {/* Per-view boundary keyed on the route: a crash in one view shows a panel
+        instead of blanking the shell, and navigating away remounts + recovers. */}
+    <ErrorBoundary key={route.view} inline>
     {route.view === 'dashboard' && <DashboardMetrics summary={summary} onOpenInventory={() => showHost(null)} onOpenServices={() => showServices('all')} onOpenCritical={() => showServices('all', 'high-critical')} onOpenIncidents={() => openIncidents('open')} />}
 
-    {route.view === 'dashboard' && <OpsOverviewDashboard overview={opsOverview} onOpenInfrastructure={() => go({ view: 'infrastructure' })} onOpenRecovery={() => go({ view: 'recovery' })} onOpenIncidents={() => openIncidents('open')} onOpenProxy={() => go({ view: 'proxy' })} onRefresh={() => invalidate(...CORE_KEYS, 'proxmox', 'recoveryPoints', 'blastRadius', 'backupArtifacts', 'dependencies', 'candidates', 'notificationPreview')} />}
-
+    {/* The Action Plan is the single prioritized "what do I do next" feed; it
+        supersedes the former Operator Brief, Next Actions, and Risk Radar panels. */}
     {route.view === 'dashboard' && <DashboardCommandCenter items={commandPlan} onOpenItem={openCommandPlanItem} />}
+
+    {route.view === 'dashboard' && <OpsOverviewDashboard overview={opsOverview} showUrgent={false} onOpenInfrastructure={() => go({ view: 'infrastructure' })} onOpenRecovery={() => go({ view: 'recovery' })} onOpenIncidents={() => openIncidents('open')} onOpenProxy={() => go({ view: 'proxy' })} onRefresh={() => invalidate(...CORE_KEYS, 'proxmox', 'recoveryPoints', 'blastRadius', 'backupArtifacts', 'dependencies', 'candidates', 'notificationPreview')} />}
 
     {!adminControls && ['admin', 'import', 'discovery'].includes(route.view) && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}
 
@@ -309,13 +336,7 @@ export function App() {
 
     {route.view === 'inventory' && (selectedHost || selectedService) && <InventoryFocusPanel selectedHost={selectedHost} selectedService={selectedService} selectedDependsOn={selectedDependsOn} selectedDependents={selectedDependents} hostImpact={selectedHostImpact} downstreamImpact={selectedDownstreamImpact} restoreOrder={selectedRestoreOrder} history={selectedService ? histories[selectedService.id] : undefined} adminControls={adminControls} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={(service) => service ? editService(service) : go({ view: 'admin' })} onShowService={showService} />}
 
-    {route.view === 'dashboard' && <DashboardOperatorBrief adminControls={adminControls} openIncidents={openIncidentCount} downServices={downServiceCount} staleRecoveryPoints={staleRecoveryPoints.length} unconfiguredServices={unconfiguredServices.length} proxyPlanItems={proxyPlanItems.length} onOpenIncidents={() => openIncidents('open')} onShowDownServices={() => showServices('down')} onOpenRecovery={() => go({ view: 'recovery' })} onOpenReview={() => go({ view: 'review' })} onOpenProxy={() => go({ view: 'proxy' })} />}
-
-    {route.view === 'dashboard' && <DashboardNextActions actions={nextActions} />}
-
     {route.view === 'review' && <ReviewQueue groups={ticketGroups} unconfiguredCount={unconfiguredServices.length} adminControls={adminControls} onOpenService={showService} onEditService={editService} />}
-
-    {route.view === 'dashboard' && <DashboardRiskRadar items={riskItems} onOpenRisk={(item) => { const service = services.find(candidate => candidate.id === item.serviceId); if (!item.serviceId) go({ view: 'recovery' }); else if (adminControls && service && (item.action.startsWith('Add') || item.action.startsWith('Review'))) editService(service); else showService(item.serviceId); }} />}
 
     {route.view === 'dashboard' && <LabDataQualityPanel report={labQualityReport} adminControls={adminControls} onOpenImport={() => go({ view: 'import' })} onOpenDiscovery={() => go({ view: 'discovery' })} onOpenReview={() => go({ view: 'review' })} onOpenRecovery={() => go({ view: 'recovery' })} />}
 
@@ -334,9 +355,9 @@ export function App() {
 
     {route.view === 'admin' && adminControls && <AdminInventoryForms hosts={hosts} services={services} proxyBaseDomain={PROXY_BASE_DOMAIN} editHostId={route.editHostId} editServiceId={route.editServiceId} newKind={route.newKind} seedHostId={route.seedHostId} seedPort={route.seedPort} onSavedHost={showHost} onSavedService={showService} onCancelEdit={() => go({ view: 'admin' })} />}
 
-    {route.view === 'inventory' && <InventoryHostList hosts={visibleHosts} allHosts={hosts} services={services} selectedHostId={route.hostId} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowHost={showHost} onShowService={showService} onAddServiceForHost={addServiceForHost} onEditHost={editHost} onDeleteHost={(hostId) => void handleDeleteHost(hostId)} onClearFilters={clearInventoryFilters} onAddDevice={() => openAdminForNew('device')} onSearchTag={searchByTag} />}
+    {route.view === 'inventory' && <InventoryHostList hosts={visibleHosts} allHosts={hosts} services={services} selectedHostId={route.hostId} adminControls={adminControls} busy={busy} loading={hostsLoading} filtersActive={filtersActive} onShowHost={showHost} onShowService={showService} onAddServiceForHost={addServiceForHost} onEditHost={editHost} onDeleteHost={(hostId) => void handleDeleteHost(hostId)} onClearFilters={clearInventoryFilters} onAddDevice={() => openAdminForNew('device')} onSearchTag={searchByTag} />}
 
-    {route.view === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={route.serviceId} histories={histories} adminControls={adminControls} busy={busy} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void handleDeleteService(serviceId)} onClearFilters={clearInventoryFilters} onAddService={() => openAdminForNew('service')} onSearchTag={searchByTag} />}
+    {route.view === 'inventory' && <InventoryServiceList services={visibleServices} allServices={services} selectedServiceId={route.serviceId} histories={histories} adminControls={adminControls} busy={busy} loading={servicesLoading} filtersActive={filtersActive} onShowService={showService} onLoadHistory={(serviceId) => void loadHistory(serviceId)} onEditService={editService} onDeleteService={(serviceId) => void handleDeleteService(serviceId)} onClearFilters={clearInventoryFilters} onAddService={() => openAdminForNew('service')} onSearchTag={searchByTag} />}
 
     {route.view === 'recovery' && <RecoveryView adminControls={adminControls} services={services} recoveryPoints={recoveryPoints} backupArtifacts={backupArtifacts} staleRecoveryCount={staleRecoveryPoints.length} />}
 
@@ -348,8 +369,10 @@ export function App() {
 
     {route.view === 'audit' && adminControls && <AuditLogView entries={auditState.data ?? []} busy={auditState.loading ? 'audit' : null} onRefresh={() => invalidate('audit')} />}
     {route.view === 'audit' && !adminControls && <AdminHiddenNotice onEnableAdminControls={() => setAdminControls(true)} />}
+    </ErrorBoundary>
 
     <ToastHost />
     <DialogHost />
+    <CommandPalette commands={paletteCommands} />
   </main>;
 }

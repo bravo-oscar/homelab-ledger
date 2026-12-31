@@ -1,6 +1,14 @@
 import type { BlastRadius, Check, RecoveryPoint, Service } from '../types.js';
-import type { DashboardRiskItem } from '../components/DashboardRiskRadar.js';
 import { recoveryStatus, serviceTarget } from './ledgerUi.js';
+
+// Retained as a reusable risk selector (its former Risk Radar panel was folded
+// into the dashboard Action Plan).
+export type DashboardRiskItem = {
+  level: string;
+  text: string;
+  serviceId: number;
+  action: string;
+};
 
 export type ReviewTicketGroup = {
   label: string;

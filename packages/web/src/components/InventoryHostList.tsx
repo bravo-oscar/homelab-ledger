@@ -10,6 +10,7 @@ type InventoryHostListProps = {
   selectedHostId: number | null;
   adminControls: boolean;
   busy: string | null;
+  loading?: boolean;
   filtersActive: boolean;
   onShowHost: (hostId: number | null) => void;
   onShowService: (serviceId: number) => void;
@@ -25,7 +26,13 @@ function splitTags(tags: string | undefined) {
   return (tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
 }
 
-export function InventoryHostList({ hosts, allHosts, services, selectedHostId, adminControls, busy, filtersActive, onShowHost, onShowService, onAddServiceForHost, onEditHost, onDeleteHost, onClearFilters, onAddDevice, onSearchTag }: InventoryHostListProps) {
+export function InventoryHostList({ hosts, allHosts, services, selectedHostId, adminControls, busy, loading, filtersActive, onShowHost, onShowService, onAddServiceForHost, onEditHost, onDeleteHost, onClearFilters, onAddDevice, onSearchTag }: InventoryHostListProps) {
+  if (loading && hosts.length === 0) {
+    return <section className="panel">
+      <div className="panelHeader"><h2>Devices</h2><span className="muted">loading…</span></div>
+      <div className="skeletonList" aria-hidden="true">{[0, 1, 2].map(index => <div className="skeletonRow" key={index} />)}</div>
+    </section>;
+  }
   return <section className="panel">
     <div className="panelHeader"><h2>Devices</h2><span>{hosts.length}/{allHosts.length} shown</span></div>
     <div className="hostList">{hosts.map(host => {
