@@ -51,8 +51,24 @@ function isSqliteConstraintError(error: unknown): error is Error {
   return error instanceof Error && (error as { code?: unknown }).code === 'ERR_SQLITE_ERROR' && /constraint/i.test(error.message);
 }
 
+// Turn a raw SQLite constraint message into something a user can act on
+// without leaking table/column internals (e.g. "UNIQUE constraint failed:
+// services.name").
+function constraintMessage(error: Error): string {
+  const message = error.message.toLowerCase();
+  if (message.includes('unique')) return 'A record with that name or unique value already exists.';
+  if (message.includes('foreign key')) return 'This references a record that does not exist, or is still in use elsewhere.';
+  if (message.includes('not null')) return 'A required field is missing.';
+  return 'The request conflicts with existing data.';
+}
+
+// A full /api/export of a real homelab (inventory + check-result history +
+// artifacts) or a large CSV easily exceeds Fastify's 1 MB default, which would
+// 413 before any of the error handling below runs. BODY_LIMIT_BYTES overrides.
+const BODY_LIMIT_BYTES = Number(process.env.BODY_LIMIT_BYTES ?? 50 * 1024 * 1024);
+
 export async function createApp(options: { serveStatic?: boolean; logger?: false } = {}) {
-  const app = Fastify({ logger: options.logger === false ? false : loggerConfig });
+  const app = Fastify({ logger: options.logger === false ? false : loggerConfig, bodyLimit: Number.isFinite(BODY_LIMIT_BYTES) && BODY_LIMIT_BYTES > 0 ? BODY_LIMIT_BYTES : 50 * 1024 * 1024 });
   await app.register(cors, {
     origin: (origin, callback) => callback(null, !origin || isAllowedCorsOrigin(origin))
   });
@@ -64,7 +80,7 @@ export async function createApp(options: { serveStatic?: boolean; logger?: false
       return reply.status(400).send({ error: `Validation failed — ${detail}` });
     }
     if (isSqliteConstraintError(error)) {
-      return reply.status(409).send({ error: `Conflict: ${error.message}` });
+      return reply.status(409).send({ error: constraintMessage(error) });
     }
     const rawStatus = (error as { statusCode?: unknown } | null)?.statusCode;
     const statusCode = typeof rawStatus === 'number' && rawStatus >= 400 && rawStatus <= 599 ? rawStatus : 500;
@@ -141,6 +157,17 @@ async function startServer() {
   const dockerSync = startScheduledDockerSync();
   const selfBackup = startScheduledSelfBackup();
   const discoveryRescan = startScheduledDiscovery();
+
+  // Last-resort safety net. Every background job (schedulers, scan jobs,
+  // notification dispatch) already catches internally, so these should never
+  // fire — but if a future async path throws uncaught, log it loudly instead
+  // of letting the process die silently.
+  process.on('unhandledRejection', (reason) => {
+    app.log.error({ err: reason }, 'unhandled promise rejection');
+  });
+  process.on('uncaughtException', (error) => {
+    app.log.error({ err: error }, 'uncaught exception');
+  });
 
   const port = Number(process.env.PORT ?? 4010);
   const host = process.env.HOST ?? '127.0.0.1';

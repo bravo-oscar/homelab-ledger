@@ -18,7 +18,7 @@ function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, '');
 }
 
-function apiTokenHeader(prefix: 'PVEAPIToken' | 'PBSAPIToken', tokenId: string, tokenSecret: string) {
+export function apiTokenHeader(prefix: 'PVEAPIToken' | 'PBSAPIToken', tokenId: string, tokenSecret: string) {
   const separator = prefix === 'PBSAPIToken' ? ':' : '=';
   return `${prefix}=${tokenId}${separator}${tokenSecret}`;
 }
@@ -145,7 +145,7 @@ function normalizeResource(resource: JsonObject) {
   };
 }
 
-function summarizeStorage(storage: JsonObject) {
+export function summarizeStorage(storage: JsonObject) {
   const used = Number(storage.used ?? 0);
   const total = Number(storage.total ?? 0);
   return {
@@ -160,7 +160,7 @@ function summarizeStorage(storage: JsonObject) {
   };
 }
 
-function toUnixSeconds(value: unknown) {
+export function toUnixSeconds(value: unknown) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') {
     const numeric = Number(value);
@@ -171,7 +171,7 @@ function toUnixSeconds(value: unknown) {
   return null;
 }
 
-function normalizePbsSnapshot(snapshot: JsonObject) {
+export function normalizePbsSnapshot(snapshot: JsonObject) {
   const backupType = String(snapshot['backup-type'] ?? snapshot.backup_type ?? snapshot.type ?? snapshot['group-type'] ?? 'unknown');
   const backupId = String(snapshot['backup-id'] ?? snapshot.backup_id ?? snapshot.id ?? snapshot['group-id'] ?? 'unknown');
   const backupTime = toUnixSeconds(snapshot['backup-time'] ?? snapshot.backup_time ?? snapshot.time ?? snapshot.ctime);
@@ -191,7 +191,7 @@ function normalizePbsSnapshot(snapshot: JsonObject) {
   };
 }
 
-function latestSnapshotsByVmid(snapshots: ReturnType<typeof normalizePbsSnapshot>[]) {
+export function latestSnapshotsByVmid(snapshots: ReturnType<typeof normalizePbsSnapshot>[]) {
   const latest = new Map<number, ReturnType<typeof normalizePbsSnapshot>>();
   for (const snapshot of snapshots) {
     if (snapshot.vmid === null) continue;

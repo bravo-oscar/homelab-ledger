@@ -183,7 +183,9 @@ describe('API integration smoke', () => {
     expect(first.statusCode).toBe(201);
     const dup = await jsonInject<{ error: string }>(api.app, '/api/hosts', { method: 'POST', body: { name: 'dup-host' } });
     expect(dup.statusCode).toBe(409);
-    expect(dup.body.error).toContain('Conflict');
+    // Friendly, non-leaky constraint message (no raw "UNIQUE constraint failed: hosts.name").
+    expect(dup.body.error).toContain('already exists');
+    expect(dup.body.error).not.toContain('constraint');
   });
 
   it('pages incidents and the audit log with clamped limit/offset', async () => {
@@ -259,16 +261,23 @@ describe('API integration smoke', () => {
     const exported = await jsonInject<Record<string, unknown>>(source.app, '/api/export');
 
     const target = await startApi();
+    process.env.LEDGER_BACKUP_DIR = join(tmpdir(), `hl-restore-backups-${Date.now()}`);
     const conflictTest = await jsonInject(target.app, '/api/hosts', { method: 'POST', body: { name: 'pre-existing' } });
     expect(conflictTest.statusCode).toBe(201);
     expect((await jsonInject(target.app, '/api/import/json', { method: 'POST', body: exported.body })).statusCode).toBe(409);
 
-    const replaced = await jsonInject<{ ok: boolean; imported: Record<string, number>; heartbeatTokensRegenerated: number }>(target.app, '/api/import/json?replace=true', { method: 'POST', body: exported.body });
+    const replaced = await jsonInject<{ ok: boolean; imported: Record<string, number>; heartbeatTokensRegenerated: number; safetyBackup: string | null }>(target.app, '/api/import/json?replace=true', { method: 'POST', body: exported.body });
     expect(replaced.statusCode).toBe(200);
     expect(replaced.body.imported.hosts).toBe(1);
     expect(replaced.body.imported.services).toBe(2);
     expect(replaced.body.imported.dependencies).toBe(1);
     expect(replaced.body.heartbeatTokensRegenerated).toBe(1);
+    // A replace-wipe of a ledger that had data must leave a pre-wipe snapshot behind.
+    expect(replaced.body.safetyBackup).toBeTruthy();
+    const safetyBackups = await jsonInject<Array<{ name: string }>>(target.app, '/api/system/backups');
+    expect(safetyBackups.body.some(backup => backup.name === replaced.body.safetyBackup)).toBe(true);
+    await rm(process.env.LEDGER_BACKUP_DIR!, { recursive: true, force: true });
+    delete process.env.LEDGER_BACKUP_DIR;
 
     const hosts = await jsonInject<Array<{ name: string }>>(target.app, '/api/hosts');
     expect(hosts.body.map(item => item.name)).toEqual(['restore-host']);

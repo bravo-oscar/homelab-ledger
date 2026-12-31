@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { importInventoryCsv, importTemplate, previewInventoryCsv } from '../importer.js';
 import { badRequest, HttpError, requiredString } from '../lib/httpErrors.js';
+import { createSelfBackup } from '../lib/selfBackup.js';
 
 type ImportInput = { csv?: string };
 
@@ -75,7 +76,17 @@ export async function registerImportExportRoutes(app: FastifyInstance) {
     const hasData = IMPORT_TABLES.some(({ table }) => (db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get() as { count: number }).count > 0);
     if (hasData && !replace) throw new HttpError(409, 'This ledger already has data. Re-run with ?replace=true to wipe it and restore the snapshot.');
 
+    // A replace-restore DELETEs every inventory table. Capture a self-backup
+    // first so a bad snapshot (or a mistaken ?replace=true) is always
+    // recoverable from data/backups, even though the restore itself is
+    // transactional. Only worth it when there's actually data to lose.
+    let safetyBackup: string | null = null;
+    if (replace && hasData) safetyBackup = createSelfBackup().name;
+
     const imported: Record<string, number> = {};
+    // Invariant: node:sqlite is synchronous and there is NO `await` between the
+    // PRAGMA foreign_keys = OFF below and the matching ON — if one is ever
+    // added, concurrent requests could transiently run with FKs disabled.
     db.exec('PRAGMA foreign_keys = OFF');
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -101,7 +112,7 @@ export async function registerImportExportRoutes(app: FastifyInstance) {
       "UPDATE checks SET target = 'hb_' || lower(hex(randomblob(12))), last_ping_at = NULL WHERE kind = 'heartbeat' AND target = 'hb_redacted'"
     ).run().changes;
 
-    return { ok: true, imported, heartbeatTokensRegenerated };
+    return { ok: true, imported, heartbeatTokensRegenerated, safetyBackup };
   });
 
   app.get('/api/export', async (_request, reply) => {

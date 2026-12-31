@@ -12,6 +12,9 @@ function startFakeSmtp(options: { auth?: boolean } = {}): Promise<FakeSmtp> {
   const server = net.createServer(socket => {
     let inData = false;
     let body = '';
+    // A client QUIT/close can surface as ECONNRESET on this socket; without a
+    // listener Node turns it into an unhandled error that fails the whole run.
+    socket.on('error', () => {});
     socket.write('220 fake-smtp ready\r\n');
     socket.on('data', chunk => {
       const text = String(chunk);
@@ -85,6 +88,7 @@ describe('smtpMailer', () => {
 
   it('throws on a rejected recipient', async () => {
     const server = net.createServer(socket => {
+      socket.on('error', () => {});
       socket.write('220 fake\r\n');
       socket.on('data', chunk => {
         const line = String(chunk).trim();

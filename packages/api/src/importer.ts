@@ -15,7 +15,7 @@ type ParsedRow = { rowNumber: number; row: Row };
 type ImportAction = 'create' | 'update' | 'skip';
 type PreviewItem = { rowNumber: number; type: 'device' | 'service'; name: string; action: ImportAction; warnings: string[] };
 
-function parseCsvLine(line: string) {
+export function parseCsvLine(line: string) {
   const values: string[] = [];
   let current = '';
   let quoted = false;
@@ -48,7 +48,7 @@ function parseCsv(csv: string): ParsedRow[] {
   });
 }
 
-function rowKind(row: Row): 'device' | 'service' | null {
+export function rowKind(row: Row): 'device' | 'service' | null {
   const recordType = (row.record_type || '').toLowerCase();
   if (recordType === 'device') return 'device';
   if (recordType === 'service') return 'service';

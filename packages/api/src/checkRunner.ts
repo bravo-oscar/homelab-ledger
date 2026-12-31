@@ -322,6 +322,38 @@ function recordIncidentState(serviceId: number, serviceName: string, status: str
   }
 }
 
+// Once a root incident is no longer open, a downstream incident that was
+// opened suppressed (silent, "one failure one alert") must stop hiding a
+// service that is still failing on its own. Promote such incidents to
+// independent (root_incident_id = NULL) so they become visible first-class
+// incidents instead of lingering silent or auto-resolving unnoticed — without
+// firing a fresh alert now (the operator asked for no late re-alert). A
+// suppressed incident whose service has since recovered has nothing left to
+// track once its root is gone, so it is resolved quietly.
+function reconcileSuppressedIncidents() {
+  const orphaned = db.prepare(`
+    SELECT incidents.id, incidents.root_incident_id, services.status AS service_status
+    FROM incidents
+    JOIN services ON services.id = incidents.service_id
+    WHERE incidents.status = 'open' AND incidents.root_incident_id IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM incidents root
+        WHERE root.id = incidents.root_incident_id AND root.status = 'open'
+      )
+  `).all() as Array<{ id: number; root_incident_id: number; service_status: string }>;
+  if (orphaned.length === 0) return;
+
+  const promote = db.prepare("UPDATE incidents SET root_incident_id = NULL, notes = notes || ? WHERE id = ?");
+  const resolve = db.prepare("UPDATE incidents SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP, notes = notes || ? WHERE id = ?");
+  for (const incident of orphaned) {
+    if (['down', 'degraded'].includes(incident.service_status)) {
+      promote.run(`\nRoot incident #${incident.root_incident_id} cleared but this service is still ${incident.service_status}; promoted to an independent incident.`, incident.id);
+    } else {
+      resolve.run(`\nResolved automatically: root incident #${incident.root_incident_id} cleared and this service is healthy again.`, incident.id);
+    }
+  }
+}
+
 function recordResult(check: CheckRow, status: string, message: string, latency: number) {
   db.prepare(`
     INSERT INTO check_results (check_id, status, message, latency_ms)
@@ -484,7 +516,7 @@ registerCheckKind('ssh-disk', async (check) => {
   const parsed = parseSshTarget(check.target);
   if (!parsed) return { status: 'unknown', message: `ssh-disk target must look like user@host or user@host:/mount` };
   const path = parsed.extra ?? '/';
-  if (!/^\/[A-Za-z0-9._\/-]*$/.test(path)) return { status: 'unknown', message: `ssh-disk path "${path}" must be an absolute path without spaces or quotes` };
+  if (!/^\/[A-Za-z0-9._/-]*$/.test(path)) return { status: 'unknown', message: `ssh-disk path "${path}" must be an absolute path without spaces or quotes` };
   const result = await runSsh(parsed.userHost, `df -P '${path}'`);
   if (result.transportError) throw new Error(`SSH to ${parsed.userHost} failed (check keys and BatchMode access)`);
   if (!result.ok) throw new Error(`df failed on ${parsed.userHost}: ${result.stdout || 'no output'}`);
@@ -542,7 +574,23 @@ async function runSingleCheck(check: CheckRow) {
 // are exempt: their interval_seconds is the ping window, and an overdue job
 // should be caught on the next tick, not one window later. Manual runs
 // (POST /api/checks/run) omit dueOnly and run everything.
+// Every pass that recomputes services.status + incident state — the scheduled
+// tick, POST /api/checks/run, and POST /api/checks/:id/run — runs through this
+// chain so they execute one at a time. Without it a manual run could interleave
+// with a scheduled tick and both recompute the same service's status at once,
+// producing a transient incident open/resolve flap.
+let checkRunChain: Promise<unknown> = Promise.resolve();
+function serializeCheckRun<T>(task: () => Promise<T>): Promise<T> {
+  const next = checkRunChain.then(task, task);
+  checkRunChain = next.then(() => undefined, () => undefined);
+  return next;
+}
+
 export async function runChecks(options: { dueOnly?: boolean } = {}) {
+  return serializeCheckRun(() => runChecksInner(options));
+}
+
+async function runChecksInner(options: { dueOnly?: boolean } = {}) {
   lastStartedAt = new Date().toISOString();
   syncUrlChecks();
 
@@ -580,6 +628,10 @@ export async function runChecks(options: { dueOnly?: boolean } = {}) {
       recordIncidentState(serviceId, serviceName, status, message);
     }
 
+    // After every service in this pass has its new status, re-check whether any
+    // suppressed downstream incident has outlived its root cause.
+    reconcileSuppressedIncidents();
+
     lastCompletedAt = new Date().toISOString();
     lastError = null;
     return { ran: results.length, results };
@@ -595,6 +647,10 @@ export const runHttpChecks = runChecks;
 // every enabled check's most recent result, so a single manual run lands
 // exactly like a scheduled pass would — including incident open/resolve.
 export async function runCheckById(checkId: number) {
+  return serializeCheckRun(() => runCheckByIdInner(checkId));
+}
+
+async function runCheckByIdInner(checkId: number) {
   const check = db.prepare(`
     SELECT checks.*, services.name AS service_name, services.tls_mode, services.desired_hostname
     FROM checks
@@ -621,6 +677,8 @@ export async function runCheckById(checkId: number) {
   const serviceStatus = worstStatus(latestStatuses.length ? latestStatuses : [result.status]);
   db.prepare('UPDATE services SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(serviceStatus, check.service_id);
   recordIncidentState(check.service_id, check.service_name, serviceStatus, `${result.status}: ${result.message}`);
+  // A single manual run can resolve a root; keep suppressed downstreams honest.
+  reconcileSuppressedIncidents();
   return result;
 }
 

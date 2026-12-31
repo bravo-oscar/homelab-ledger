@@ -106,6 +106,54 @@ describe('dependency-aware incident suppression', () => {
     expect(childIncident.notes).toContain('Suppressed: downstream of "Proxmox"');
   });
 
+  it('promotes a still-failing downstream to an independent incident once its root clears', async () => {
+    const { runner, db } = await setup();
+    let upstreamStatus: 'down' | 'healthy' = 'down';
+    runner.registerCheckKind('ctl-up', async () => ({ status: upstreamStatus, message: `upstream ${upstreamStatus}` }));
+    runner.registerCheckKind('ctl-down', async () => ({ status: 'down', message: 'downstream broken on its own' }));
+
+    const upstream = db.prepare("INSERT INTO services (name) VALUES ('Proxmox')").run();
+    const downstream = db.prepare("INSERT INTO services (name) VALUES ('Wiki')").run();
+    db.prepare('INSERT INTO dependencies (service_id, depends_on_service_id, notes) VALUES (?, ?, ?)').run(downstream.lastInsertRowid, upstream.lastInsertRowid, '');
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'ctl-up', 'up')").run(upstream.lastInsertRowid);
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'ctl-down', 'down')").run(downstream.lastInsertRowid);
+
+    // Pass 1: both down, downstream opens suppressed under the upstream root.
+    await runner.runChecks();
+    const child = db.prepare('SELECT id, root_incident_id FROM incidents WHERE service_id = ?').get(downstream.lastInsertRowid) as { id: number; root_incident_id: number | null };
+    expect(child.root_incident_id).not.toBeNull();
+
+    // Pass 2: upstream recovers, downstream still broken for its own reason.
+    upstreamStatus = 'healthy';
+    await runner.runChecks();
+
+    const rootIncident = db.prepare('SELECT status FROM incidents WHERE service_id = ?').get(upstream.lastInsertRowid) as { status: string };
+    expect(rootIncident.status).toBe('resolved');
+    const promoted = db.prepare('SELECT status, root_incident_id, notes FROM incidents WHERE id = ?').get(child.id) as { status: string; root_incident_id: number | null; notes: string };
+    expect(promoted.status).toBe('open');
+    expect(promoted.root_incident_id).toBeNull();
+    expect(promoted.notes).toContain('promoted to an independent incident');
+  });
+
+  it('quietly resolves a suppressed downstream whose root cleared and service recovered', async () => {
+    const { runner, db } = await setup();
+    let bothStatus: 'down' | 'healthy' = 'down';
+    runner.registerCheckKind('ctl-both', async () => ({ status: bothStatus, message: `state ${bothStatus}` }));
+
+    const upstream = db.prepare("INSERT INTO services (name) VALUES ('Root')").run();
+    const downstream = db.prepare("INSERT INTO services (name) VALUES ('Leaf')").run();
+    db.prepare('INSERT INTO dependencies (service_id, depends_on_service_id, notes) VALUES (?, ?, ?)').run(downstream.lastInsertRowid, upstream.lastInsertRowid, '');
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'ctl-both', 'up')").run(upstream.lastInsertRowid);
+    db.prepare("INSERT INTO checks (service_id, kind, target) VALUES (?, 'ctl-both', 'down')").run(downstream.lastInsertRowid);
+
+    await runner.runChecks();
+    bothStatus = 'healthy';
+    await runner.runChecks();
+
+    const incidents = db.prepare("SELECT COUNT(*) AS open FROM incidents WHERE status = 'open'").get() as { open: number };
+    expect(incidents.open).toBe(0);
+  });
+
   it('opens an unsuppressed incident when no upstream incident exists', async () => {
     const { runner, db } = await setup();
     runner.registerCheckKind('always-down-test', async () => ({ status: 'down', message: 'unreachable' }));
